@@ -1,0 +1,4 @@
+# C23 (B-U′, Tier 1 since 07): uniform prior 1/K -> gate (1-c)/K, region losses reduce to global pooling. Replaces C20 for P4′.
+inherit: configs/conditions/C13.yaml
+run: {condition: C23}
+data: {prior: {boundary: B-U}}

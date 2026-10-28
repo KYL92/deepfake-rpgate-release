@@ -1,0 +1,10 @@
+== clean figure: 0 issue(s)
+  RGB row centre: max |Δy| = 0.0000 in  (enc_rgb, cube_f, gap1, cls)
+  HF row centre: max |Δy| = 0.0000 in  (srm, enc_hf, cube_h, gate, gated, fusion, cube_t, gap2)
+  HF row gaps: 0.1409–0.1409 in (uniform = 0.1409)
+  right edges (cls, gap2, inset): 5.2200, 5.2200, 5.2200  (R = 5.22)
+  left edges (enc_rgb, srm, overlay): 1.1200, 1.1200, 1.1200  (X0 = 1.12)
+  gate centre 3.0606 = prior strip centre 3.0606
+  bottom edges (overlay, strip): 3.3547, 3.3547; caption line y = 3.425 (bottom row, axis labels)
+  tightest gaps between different groups (in): cdf_bar0–cdf_bar1 0.030; fsh_bar0–fsh_bar1 0.030; cdf–cdf_bar0 0.034; fsh–fsh_bar0 0.034; cdf_bar0–cdf_val0 0.040; cdf_bar1–cdf_val1 0.040; fsh_bar0–fsh_val0 0.040; fsh_bar1–fsh_val1 0.040
+== numbered figure: 0 issue(s)

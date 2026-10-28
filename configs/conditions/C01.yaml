@@ -1,0 +1,3 @@
+inherit: configs/base.yaml
+run: {condition: C01}
+model: {stream: R}

@@ -1,0 +1,5 @@
+# C13-L: C13 with per-frame landmark regions (shape-free variant: template shapes placed by the frame's similarity
+# transform and organ centres). Ablation of the per-frame landmark refinement against the template layout (C13).
+inherit: configs/conditions/C13.yaml
+run: {condition: C13L}
+data: {prior: {boundary: B1, shape: free}}

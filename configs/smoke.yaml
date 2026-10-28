@@ -1,0 +1,12 @@
+# Smoke-test overrides: subset manifests (64/16 videos per class), 1 epoch
+run: {stage: SMOKE, tag: smoke}
+data:
+  manifest: data/manifests/smoke_ffc23.csv
+  val_manifest: data/manifests/smoke_ffc23.csv
+  eval_sets:
+    FFc23-test: null
+    FFc23-val: {manifest: data/manifests/smoke_ffc23.csv, split: val}
+    CDFv2-test: {manifest: data/manifests/smoke_cdfv2.csv, split: test}
+    FFc23-train-noaug: {manifest: data/manifests/smoke_ffc23.csv, split: train}
+  template_sdf: datasets/derived/templates/sdf_BT_smoke.npy
+train: {epochs: 1}

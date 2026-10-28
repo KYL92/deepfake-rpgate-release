@@ -1,0 +1,13 @@
+# Three fixed SRM (Steganalysis Rich Model) high-pass kernels, applied to each RGB channel (9 output channels).
+# Source: Zhou, Han, Morariu, Davis, "Learning Rich Features for Image Manipulation Detection", CVPR 2018, Fig. 3
+# (originally Fridrich & Kodovsky, "Rich Models for Steganalysis of Digital Images", TIFS 2012). Computed in fp32.
+kernels:
+  - name: srm_2nd_order_3x3   # 1/4 * [-1 2 -1; 2 -4 2; -1 2 -1] embedded in 5x5
+    scale: 0.25
+    values: [[0, 0, 0, 0, 0], [0, -1, 2, -1, 0], [0, 2, -4, 2, 0], [0, -1, 2, -1, 0], [0, 0, 0, 0, 0]]
+  - name: srm_3rd_order_5x5   # 1/12 * 5x5 "square" residual
+    scale: 0.08333333333
+    values: [[-1, 2, -2, 2, -1], [2, -6, 8, -6, 2], [-2, 8, -12, 8, -2], [2, -6, 8, -6, 2], [-1, 2, -2, 2, -1]]
+  - name: srm_1st_order_h     # 1/2 * [1 -2 1] horizontal second difference
+    scale: 0.5
+    values: [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 1, -2, 1, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]

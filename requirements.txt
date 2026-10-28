@@ -1,0 +1,19 @@
+# Core (exact versions used: requirements-lock.txt). Install the CUDA build of torch that matches your driver,
+# e.g. pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0
+torchvision==0.26.0
+timm==1.0.30
+numpy
+pandas
+scipy
+scikit-learn
+opencv-python-headless
+albumentations==2.0.8
+dlib-bin
+mediapipe
+PyYAML
+tensorboard
+matplotlib
+pillow
+python-pptx
+pytest

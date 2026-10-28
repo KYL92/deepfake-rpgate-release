@@ -1,0 +1,23 @@
+condition,description,group,eval_set,n_seeds,mean,sd,seed0,seed1,seed2
+C01,Baseline: EfficientNet-B4 (RGB only),base,CDFv2-test,3,0.7041,0.0163,0.6933,0.7229,0.6962
+C01,Baseline: EfficientNet-B4 (RGB only),base,FSh-test,3,0.6085,0.0119,0.6019,0.6015,0.6222
+C05,ADDNet-style organ-mask attention (RGB),base,CDFv2-test,3,0.6897,0.0304,0.7121,0.6551,0.7019
+C05,ADDNet-style organ-mask attention (RGB),base,FSh-test,3,0.5421,0.0279,0.5240,0.5742,0.5281
+C02,"+ HF stream, no gate",hf,CDFv2-test,3,0.7236,0.0463,0.7001,0.7769,0.6937
+C02,"+ HF stream, no gate",hf,FSh-test,3,0.6203,0.0348,0.5811,0.6476,0.6323
+C23,"+ HF, uniform prior (no layout)",hf,CDFv2-test,3,0.7536,0.0131,0.7660,0.7548,0.7400
+C23,"+ HF, uniform prior (no layout)",hf,FSh-test,3,0.6751,0.0100,0.6858,0.6736,0.6658
+C16,"+ HF, whole-face 1-ch prior",hf,CDFv2-test,3,0.7587,0.0062,0.7642,0.7600,0.7519
+C16,"+ HF, whole-face 1-ch prior",hf,FSh-test,3,0.6659,0.0352,0.6287,0.6988,0.6702
+C14,"+ HF, boundary-band 1-ch prior",hf,CDFv2-test,3,0.7301,0.0296,0.7348,0.7571,0.6984
+C14,"+ HF, boundary-band 1-ch prior",hf,FSh-test,3,0.6567,0.0382,0.6126,0.6791,0.6785
+C13,Proposed RP-Gate: 5-region prior,prop,CDFv2-test,3,0.7412,0.0203,0.7205,0.7419,0.7611
+C13,Proposed RP-Gate: 5-region prior,prop,FSh-test,3,0.6513,0.0190,0.6322,0.6703,0.6515
+C13L,C13 w/ per-frame landmark regions,hf,CDFv2-test,3,0.7315,0.0114,0.7343,0.7189,0.7411
+C13L,C13 w/ per-frame landmark regions,hf,FSh-test,3,0.6586,0.0265,0.6302,0.6827,0.6628
+C13IB,C13 w/ confidence gate (1-c)P,hf,CDFv2-test,3,0.7422,0.0022,0.7444,0.7400,0.7421
+C13IB,C13 w/ confidence gate (1-c)P,hf,FSh-test,3,0.6572,0.0183,0.6376,0.6601,0.6739
+C17,C13 w/o region MIL losses,hf,CDFv2-test,3,0.7403,0.0355,0.7809,0.7244,0.7155
+C17,C13 w/o region MIL losses,hf,FSh-test,3,0.6565,0.0225,0.6796,0.6554,0.6346
+C19,C13 + mask supervision,hf,CDFv2-test,3,0.7204,0.0118,0.7341,0.7142,0.7130
+C19,C13 + mask supervision,hf,FSh-test,3,0.6674,0.0134,0.6540,0.6673,0.6808

@@ -1,0 +1,6 @@
+# C2: ungated HF stream (two-stream late fusion). 08 fixes: the tail sees the HF term only (fusion hf_only) and the
+# non-backbone modules are not L2-decayed (weight_decay_aux 0), as for every RH condition.
+inherit: configs/base.yaml
+run: {condition: C02}
+model: {stream: RH, gate: none, fusion: hf_only}
+train: {optimizer: {weight_decay_aux: 0.0}}

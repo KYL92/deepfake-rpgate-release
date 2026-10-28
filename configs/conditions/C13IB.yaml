@@ -1,0 +1,6 @@
+# C13-IB (08 §6): the original confidence gate (1-c)·P̃_k of 06 §3 with the 08 fixes (hf_only fusion, no aux decay).
+# Gate ablation: documents inside the main experiment that the information-blocking gate closes on FF++ train
+# (first run S1_C13IBlate_FFc23_s0: mean G 0.002, HF path inert). Replaces the C09p slot in Tier 1 (C09p == new C13).
+inherit: configs/conditions/C13.yaml
+run: {condition: C13IB}
+model: {gate: one_minus_c_times_P}

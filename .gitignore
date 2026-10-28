@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+datasets/
+models/*.dat
+models/*.task
+data/manifests/
+logs/
+runs/*/ckpt_*.pth
+runs/*/tb/

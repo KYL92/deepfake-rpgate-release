@@ -1,0 +1,13 @@
+# C13 RP-Gate (design amendment 06 §3, prior form per 07 §3, mechanism fixes per 08 §6): 5-region prior laid out from the
+# mean-shape (template) landmarks in the aligned crop (boundary B-T; zero per-frame leakage, P0-7a/P0-7d), per-region gates
+# G_k = P̃_k (08: the confidence gate (1-c)·P̃_k closes on FF++ train; kept as the ablation C13IB), per-region HF projections
+# φ_k, RGB + HF auxiliary heads with region MIL losses (λ_aux = λ_R = λ_F = 1, τ = 1).
+# 08 fixes: fusion hf_only (the tail sees only the gated HF term, so the HF descriptor is not buried under the RGB stride-8
+# features) and weight_decay_aux 0 (Adam's coupled L2 drove phi_k/tail to exactly 0 in the first run).
+# Per-frame landmark refinement is the ablation C13-L (configs/conditions/C13L.yaml).
+inherit: configs/base.yaml
+run: {condition: C13}
+data: {prior: {type: region, kind: BO, boundary: B-T, band: {o: -4.0, d: 12.0}, r: 10, sigma: 4.0, out_size: 64}}   # band s in [-16, 8]: P0-7c train-mask rule (07 §1), nonzero-support masks
+model: {stream: RH, gate: P, fusion: hf_only, hf_map: per_region, aux_head: {lambda_aux: 1.0}, hf_head: true,
+        region_loss: {type: mil, lambda_R: 1.0, lambda_F: 1.0, tau: 1.0}}
+train: {optimizer: {weight_decay_aux: 0.0}}

@@ -1,0 +1,71 @@
+{
+ "ff_sample": {
+  "video_id": "608_675",
+  "frame_idx": 1009,
+  "method": "DF",
+  "label": 1,
+  "p_fake": 1.0
+ },
+ "gate_mean": [
+  0.1665,
+  0.0685,
+  0.0333,
+  0.0306,
+  0.0729
+ ],
+ "h_shape": [
+  56,
+  32,
+  32
+ ],
+ "fused_shape": [
+  56,
+  32,
+  32
+ ],
+ "aux_shape": [
+  2,
+  16,
+  16
+ ],
+ "hfev_shape": [
+  2,
+  32,
+  32
+ ],
+ "cdf_sample": {
+  "video_id": "id32_id33_0004",
+  "frame_idx": 261,
+  "method": "CDF-synth",
+  "label": 1,
+  "p_fake": 0.9998,
+  "p_fake_mouth_blur": 0.9992,
+  "mouth_bbox": [
+   0.3516,
+   0.6758,
+   0.668,
+   0.8242
+  ]
+ },
+ "delta_auc_cdf": {
+  "ko:all": -0.0047,
+  "ko:band": -0.0032,
+  "ko:eyes": -0.0003,
+  "ko:mouth": -0.0036,
+  "ko:nose": -0.0013,
+  "ko:skin": -0.002,
+  "occ-blur:band": -0.0291,
+  "occ-blur:eyes": -0.0251,
+  "occ-blur:mouth": -0.1261,
+  "occ-blur:nose": -0.0001,
+  "occ-blur:skin": -0.0336,
+  "swap:B-R": 0.0001,
+  "swap:B-U": -0.0029
+ },
+ "auc": {
+  "C01_cdf": 0.704,
+  "C13_cdf": 0.741,
+  "C01_fsh": 0.609,
+  "C13_fsh": 0.651
+ }
+}

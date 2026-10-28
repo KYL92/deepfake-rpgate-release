@@ -1,0 +1,31 @@
+{
+ "iters": 35940,
+ "imgs": 1150080,
+ "train_s": 3894.959780693054,
+ "data_wait_s": 603.0372045040131,
+ "oom": 0,
+ "resumes": 0,
+ "v_train": 295.2739090403031,
+ "data_wait_frac": 0.15482501449519742,
+ "max_mem_alloc_gib": 1.718632698059082,
+ "max_mem_reserved_gib": 5.048828125,
+ "wall_s": 4603.717505693436,
+ "gpu_h": 1.2788104182481765,
+ "n_iter_per_epoch": 3596,
+ "batch_size": 32,
+ "condition": "C17",
+ "num_workers": 8,
+ "best_point": 11,
+ "best_val_frame_auc": 0.985092833348474,
+ "free_mib_at_start": 5187,
+ "module_norms": {
+  "aux_head": 0.06518,
+  "hf.blocks": 0.04726,
+  "hf.phi": 0.07009,
+  "phi_k": 0.06981,
+  "tail": 0.03354,
+  "classifier": 0.06713
+ },
+ "gate_mean_last": 0.07437644153833389,
+ "nvidia_smi_proc_mib": "5800"
+}

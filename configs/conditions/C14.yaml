@@ -1,0 +1,5 @@
+# C14: relocated band only (K = 1) with the same gate/heads/losses as C13 (MIL with K = 1 == band-pooled A4′).
+inherit: configs/conditions/C13.yaml
+run: {condition: C14}
+data: {prior: {kind: B}}
+model: {hf_map: shared}

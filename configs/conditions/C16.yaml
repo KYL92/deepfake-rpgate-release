@@ -1,0 +1,5 @@
+# C16: whole face as a single channel (K = 1): is region decomposition needed at all?
+inherit: configs/conditions/C13.yaml
+run: {condition: C16}
+data: {prior: {kind: F}}
+model: {hf_map: shared}

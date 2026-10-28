@@ -1,0 +1,48 @@
+# DeepfakeBench EfficientNet-B4 training recipe (protocol Step 2 table) + 8GB/bf16 adaptations (Step 3.4)
+run: {stage: S1, condition: C1, seed: 0, tag: ""}
+data:
+  train_set: FFc23
+  train_split: train
+  train_methods: [real, DF, F2F, FaceSwap, NT]   # T1
+  holdout: null                                   # S5 LOMO: method removed from train AND val
+  manifest: data/manifests/ffc23.csv
+  val_manifest: data/manifests/ffc23.csv          # split == val
+  eval_sets:                                      # evaluated with the selected checkpoint (and at every point in R0 oracle mode)
+    FFc23-test: {manifest: data/manifests/ffc23.csv, split: test, methods: [real, DF, F2F, FaceSwap, NT]}   # DeepfakeBench FF++ = 4 methods
+    FSh-test:   {manifest: data/manifests/ffc23.csv, split: test, methods: [real, FSh]}                     # unseen manipulation, evaluated only
+    CDFv2-test: {manifest: data/manifests/cdfv2_test.csv, split: test}
+  frames_per_video: 32
+  prior: {landmarks: LM1, boundary: B1, d: 8, sigma: 4.0}
+  template_sdf: datasets/derived/templates/sdf_BT.npy
+model:
+  backbone: tf_efficientnet_b4.aa_in1k
+  pretrained: true
+  drop_rate: 0.0
+  stream: R
+  gate: none
+  fusion: late
+  aux_head: null
+  band_loss: null
+  tail_width: 128
+train:
+  epochs: 10
+  batch_size: 32
+  accum_steps: 1
+  drop_last: true
+  optimizer: {name: adam, lr: 2.0e-4, betas: [0.9, 0.999], eps: 1.0e-8, weight_decay: 5.0e-4}
+  scheduler: none
+  precision: bf16
+  channels_last: true
+  grad_checkpointing: false
+  eval_points: dfb19          # 1 at end of epoch 0, then 2 per epoch (mid, end) -> 19
+  select_by: val_frame_auc
+  eval_batch_size: 128
+  oracle_eval: true           # score eval_sets at every point -> oracle_test_log.csv (05 §6 rec. 3: 19-point mean AUC as secondary metric; never used for selection). Off for S1_C13_FFc23_s0 and S1_C14_FFc23_s0 (switched on 2026-10-18 17:30)
+aug:
+  hflip_p: 0.5
+  rotate: {limit: [-10, 10], border_mode: reflect_101, p: 0.5}
+  gaussian_blur: {blur_limit: [3, 7], sigma_from_kernel: true, p: 0.5}
+  color_oneof: {p: 0.5, brightness: 0.1, contrast: 0.1, fancy_pca_alpha: 0.1, hsv: [20, 30, 20]}
+  jpeg: {quality_range: [40, 100], p: 0.5}
+  normalize: {mean: [0.5, 0.5, 0.5], std: [0.5, 0.5, 0.5]}
+system: {mem_fraction: 0.2355, num_workers: 8, pin_memory: true, cudnn_benchmark: true, min_free_mib: 9216}

@@ -1,0 +1,5 @@
+# C19: C13 + mask supervision (A4_K): region labels y_k and dense position labels from the FF++ masks (training only).
+# Requires the mask-derived labels in the manifest/dataset (pending: mask crops preprocessing).
+inherit: configs/conditions/C13.yaml
+run: {condition: C19}
+data: {label_source: mask}

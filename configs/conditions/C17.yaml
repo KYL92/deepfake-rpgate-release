@@ -1,0 +1,4 @@
+# C17: C13 without the region losses (gates + per-region φ_k only; dense CE keeps training c).
+inherit: configs/conditions/C13.yaml
+run: {condition: C17}
+model: {hf_head: false, region_loss: {type: none}}
