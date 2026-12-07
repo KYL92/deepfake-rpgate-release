@@ -1,0 +1,5 @@
+# C01AR50: C01A on the ResNet-50 (torchvision weights; the CNN-Aug backbone of DeepfakeBench) backbone (14 §3 E8, backbone panel). Only the RGB backbone changes: same recipe,
+# augmentation and HF stream (hf_channels 56 as on B4); stride-8/16/32 taps come from timm features_only (detector._taps).
+inherit: configs/conditions/C01A.yaml
+run: {condition: C01AR50}
+model: {backbone: resnet50.tv_in1k, hf_channels: 56}

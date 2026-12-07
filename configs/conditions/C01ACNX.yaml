@@ -1,0 +1,8 @@
+# C01ACNX: C01A on the ConvNeXt-T (modern CNN, ImageNet-1k) backbone (14 §3 E8, backbone panel). Only the RGB backbone changes: same recipe,
+# augmentation and HF stream (hf_channels 56 as on B4); stride-8/16/32 taps come from timm features_only (detector._taps).
+inherit: configs/conditions/C01A.yaml
+run: {condition: C01ACNX}
+model: {backbone: convnext_tiny.fb_in1k, hf_channels: 56}
+# lr 5e-5 instead of 2e-4 (14 §E8 deviation, 2026-12-04): with 2e-4 and no warm-up the RGB-only ConvNeXt failed to fit FF++
+# (val AUC 0.50 / 0.74 / 0.95 for seeds 0-2; runs kept in runs_failed/). Decided from training/validation fit only, applied to all CNX conditions.
+train: {optimizer: {lr: 5.0e-5}}

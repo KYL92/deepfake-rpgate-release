@@ -24,7 +24,7 @@
 | C01 | 기준 모델: RGB만 | ✗ | ✗ | ✗ | – |
 | C05 | 선행 방식 재현: 기관 마스크를 RGB 특징에 곱함 | ✗ | ✗ | ✗ | 프레임별 기관 마스크(입력 쪽) |
 | C02 | HF 스트림만 추가 | ✓ | ✗ | ✗ | – |
-| **C13** | **제안 모델 RP-Gate** | ✓ | ✓ | ✓ | 5개 부위, 평균 얼굴 템플릿 |
+| **C13** | **RP-Gate** | ✓ | ✓ | ✓ | 5개 부위, 평균 얼굴 템플릿 |
 | C17 | C13에서 부위 MIL 손실 제거 | ✓ | ✓ | 밀집 CE만 | 5개 부위, 템플릿 |
 | C13L | 부위를 프레임별 랜드마크로 설정 | ✓ | ✓ | ✓ | 5개 부위, 프레임별 |
 | C14 | 경계 밴드만 | ✓ | ✓ | ✓ | 경계 밴드 1장 |
@@ -36,6 +36,29 @@
 - **보조 손실**: 밀집 CE(RGB 16×16 특징의 위치마다 진위를 맞히게 함)와 부위 MIL 손실(부위별 점수 중 하나 이상이 조작 단서를 담게 함)입니다.
 - **제외 조작 교차 검증(LOMO)**: C13과 C01을 FF++ 조작 4종 중 1종을 빼고 학습해, 뺀 조작에서 평가합니다. 실행 이름은 `S5_<코드>_LOMO-<조작>_s<시드>`입니다.
 - 실행 이름 규칙: `S1_<코드>_FFc23_s<시드>`(Tier 1), `R0_C01_FFc23_s<시드>`(기준 모델 재현).
+
+## 저널 원고의 추가 구성과 논문 이름
+
+저널 원고는 실험 코드 대신 아래 이름을 씁니다. 백본 접미어는 X = Xception, R50 = ResNet-50, CNX = ConvNeXt-T이고,
+바뀌는 것은 RGB 백본뿐입니다(HF 스트림, 마스크, 손실, 학습 레시피는 같음).
+
+| 코드 | 논문 이름 | 설명 | 백본 |
+|:-:|:--|:--|:--|
+| C01 | RGB baseline | 기준 모델 | B4, X, R50, CNX |
+| C01A | Auxiliary-loss control | C01 + 밀집 보조 손실(HF 스트림 없음) | B4, X, R50, CNX |
+| C02 | Plain fusion | HF 스트림만 추가 | B4, X |
+| C05 | Organ attention | 기관 마스크를 RGB 특징에 곱함(ADDNet 재현) | B4 |
+| C13 | RP-Gate | 5개 부위 마스크로 HF 특징 가중 | B4, X, R50, CNX |
+| C14 | Boundary-only | 경계 밴드만 | B4 |
+| C16 | Whole-face mask | 얼굴 전체 마스크 1장 | B4, X |
+| C23 | Uniform map | 균일 마스크 | B4, X, R50, CNX |
+| C13L | Per-frame landmarks | 부위를 프레임별 랜드마크로 설정 | B4 |
+| C17 | Without region MIL | 부위 MIL 손실 제거 | B4 |
+| C13IB | Confidence gate | 처음 설계한 확신도 게이트 | B4 |
+| C19 | Mask-label supervision | 조작 마스크로 부위 라벨 감독 | B4 |
+
+- 실행 이름: `E3_<코드>X_FFc23_s<시드>`(Xception), `E8_<코드>_FFc23_s<시드>`(C01AX, ResNet-50, ConvNeXt-T), C01A는 `S1_C01A_FFc23_s<시드>`.
+- ConvNeXt-T는 학습률 5×10⁻⁵를 씁니다(`configs/conditions/*CNX.yaml`).
 
 ## 부위 마스크(사전정보) 설정
 

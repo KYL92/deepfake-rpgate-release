@@ -5,15 +5,17 @@ by default, the same seed indices (runs with equal seeds share data order and he
 two-sided bootstrap p (fraction of Δ* on the other side of 0, doubled), Holm over the pairs on the first set listed.
 Usage: python scripts/stats_tier1.py --pair "P1=S1_C13_FFc23_s*:R0_C01_FFc23_s[0-2]" --pair "P2=S1_C13_FFc23_s*:S1_C14_FFc23_s*"
        [--sets CDFv2-test FFc23-test FSh-test FFc23-test:NT] [--level frame video] [--n-boot 2000] [--unpaired-seeds] [--tag primary]
-Set names: <eval_set> or <eval_set>:<method> (real + that manipulation). Scores come from runs/<id>/scores/<eval_set>__none__na.csv.gz.
+Set names: <eval_set> or <eval_set>:<method> (real + that manipulation), optionally @<perturb> (scripts/eval_robust.py codes,
+e.g. CDFv2-test@jpeg-q50). Scores come from runs/<id>/scores/<eval_set>__<perturb or none>__na.csv.gz.
 """
 import argparse, glob, os
 import numpy as np, pandas as pd
 
 
 def load_scores(run_id: str, set_name: str, level: str):
+    set_name, _, perturb = set_name.partition("@")
     base, _, meth = set_name.partition(":")
-    p = f"runs/{run_id}/scores/{base}__none__na.csv.gz"
+    p = f"runs/{run_id}/scores/{base}__{perturb or 'none'}__na.csv.gz"
     s = pd.read_csv(p)
     if meth:
         s = s[s.method.isin(["real", meth])]

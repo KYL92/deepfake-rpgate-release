@@ -11,7 +11,7 @@ A layout QA (overlaps between groups, arrows crossing elements, margins, alignme
 results/figures/fig_teaser_qa.txt. The element/flow guide (slides 2-3 and docs/figure1_guide.md) is produced by
 scripts/fig_teaser_guide.py, called from main().
 Notation follows eq. (1) of the manuscript: F (RGB feature map), H (HF feature map), φ_k, P̃_k, T, GAP.
-Assets: scripts/fig_teaser_assets.py (C13 seed-0 inference). Numbers: teaser_assets/numbers.json, results/summary/stats_primary.csv.
+Assets: scripts/fig_teaser_assets.py (C13 seed-0 inference); with --plain also scripts/fig_prior_assets.py (outlines, greyscale masks). Numbers: teaser_assets/numbers.json, results/summary/stats_primary.csv.
 Usage: .venv/bin/python scripts/fig_teaser.py
 """
 import json, os, sys
@@ -22,6 +22,8 @@ from matplotlib.font_manager import FontProperties
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 A = "results/figures/teaser_assets"; FIGDIR = "results/figures"; OUT_PPTX = "results/paper/fig_teaser.pptx"
+JOURNAL = "--journal" in sys.argv   # Applied Sciences analysis-paper wording; writes only results/paper/applsci/figures/fig1_overview.*
+PLAIN = "--plain" in sys.argv       # with --journal: no condition codes, written to results/paper/biomimetics_v2/figures
 N = json.load(open(f"{A}/numbers.json"))
 _ST = pd.read_csv("results/summary/stats_primary.csv")
 def _p1(es):
@@ -59,6 +61,7 @@ TR_T, CU_T = (0.42, 0.44, 0.28), (0.20, 0.20, 0.12)
 OV, SP, SG = 0.60, 0.32, 0.05                         # overlay size, prior-map size, prior-map gap
 INSET_W, TS = 1.12, 0.62                              # conv-block inset width, panel (b) thumbnail size
 BAR_H, BAR_GAP, BAR_LEN, BMIN, BMAX = 0.12, 0.03, 0.95, 0.5, 0.8
+YT = 0.0                      # top of the rendered area (raised when the panel titles are dropped)
 PRIOR_FILES = [("band", "prior_band.png"), ("eyes", "prior_eyes.png"), ("nose", "prior_nose.png"), ("mouth", "prior_mouth.png"), ("skin", "prior_skin.png")]
 
 # ---------------------------------------------------------------- text measurement (rich text: [(text, style, colour)])
@@ -123,7 +126,7 @@ def build(numbered=False):
         anch[grp] = dict(x0=cx - r, x1=cx + r, y0=cy - r, y1=cy + r, cy=cy)
 
     # ---------------- (a) titles and input
-    text("title_a", 0.10, 0.15, "(a) Two-stream detector with region-prior gating", 7.5, bold=True, ha="left")
+    text("title_a", 0.10, 0.15, ("(a) RP-Gate: two-stream detector with region-weighted HF features" if JOURNAL else "(a) Two-stream detector with region-prior gating"), 7.5, bold=True, ha="left")
     in_cy = (RGB_Y + HF_Y) / 2; in_x, in_y = 0.10, in_cy - S_IN / 2
     img("input", in_x, in_y, S_IN, "input.png"); anch["input"] = dict(x0=in_x, x1=in_x + S_IN, y0=in_y, y1=in_y + S_IN, cy=in_cy)
     captions("input", in_x + S_IN / 2, in_y + S_IN + CAP_GAP + pitch(6.5) / 2, ["Input face crop", "256×256×3"], 6.5)
@@ -175,7 +178,8 @@ def build(numbered=False):
     rbox("gap2", x_gap2, HF_Y - GAP_H / 2, GAP_W, GAP_H, GREY, "GAP", 6.3); anch["gap2"] = dict(x0=x_gap2, x1=x_gap2 + GAP_W, y0=HF_Y - GAP_H / 2, y1=HF_Y + GAP_H / 2, cy=HF_Y)
     y_cap_hf = max(st_y + ST_S, HF_Y + GATED / 2) + CAP_GAP + pitch(6.5) / 2       # common caption baseline of the HF row
     captions("srm", (anch["srm"]["x0"] + anch["srm"]["x1"]) / 2, y_cap_hf, ["SRM residual", "(9 channels)"], 6.5)
-    formula = [("Σ", ""), ("k", "sub"), (" P̃", ""), ("k", "sub"), (" ⊙ φ", ""), ("k", "sub"), ("(", ""), ("H", "i"), (")", "")]
+    formula = [("Σ", ""), ("k", "sub"), (" ", ""), ("M", "i"), ("k", "sub"), (" ⊙ φ", ""), ("k", "sub"), ("(", ""), ("H", "i"), (")", "")] if PLAIN else \
+              [("Σ", ""), ("k", "sub"), (" P̃", ""), ("k", "sub"), (" ⊙ φ", ""), ("k", "sub"), ("(", ""), ("H", "i"), (")", "")]
     captions("gated", x_gat + GATED / 2, y_cap_hf, ["Gated HF map", formula], 6.5)
     path("a_h1", [(anch["srm"]["x1"], HF_Y), (x_trh, HF_Y)], ends=("srm", "enc_hf"))
     path("a_h2", [(x_trh + TR_HF[0], HF_Y), (x_cuh, HF_Y)], ends=("enc_hf", "cube_h"))
@@ -191,11 +195,11 @@ def build(numbered=False):
     # ---------------- bottom row: region prior (overlay + 5 maps centred under the gate) and the conv-block inset
     ov_bottom = Y_CAP - CAP_GAP - pitch(6.3) / 2; ov_y = ov_bottom - OV
     lbl_pr_y = ov_y - 0.10
-    text("lbl_pr", X0, lbl_pr_y, [("Region prior P̃", "b"), ("k", "b+sub"), ("   (template, k = 1…5)", "", MUTED)], 6.5, ha="left", color=DARK)
-    img("overlay", X0, ov_y, OV, "prior_overlay.png"); anch["overlay"] = dict(x0=X0, x1=X0 + OV, y0=ov_y, y1=ov_bottom, cy=ov_y + OV / 2)
-    text("overlay", X0 + OV / 2, Y_CAP, [("P̃", ""), ("k", "sub"), (" on the face", "")], 6.3)
+    text("lbl_pr", X0, lbl_pr_y, ([("Region masks M", "b"), ("k", "b+sub"), ("   (template, k = 1…5)", "", MUTED)] if PLAIN else [("Region prior P̃", "b"), ("k", "b+sub"), ("   (template, k = 1…5)", "", MUTED)]), 6.5, ha="left", color=DARK)
+    img("overlay", X0, ov_y, OV, "prior_outline.png" if PLAIN else "prior_overlay.png"); anch["overlay"] = dict(x0=X0, x1=X0 + OV, y0=ov_y, y1=ov_bottom, cy=ov_y + OV / 2)
+    text("overlay", X0 + OV / 2, Y_CAP, ([("Region outlines", "")] if PLAIN else [("P̃", ""), ("k", "sub"), (" on the face", "")]), 6.3)
     strip_w = 5 * SP + 4 * SG; sx0 = node_cx - strip_w / 2; sp_y = ov_bottom - SP
-    for i, (k, f) in enumerate(PRIOR_FILES):
+    for i, (k, f) in enumerate([(k, f"mask_{k}.png") for k, _ in PRIOR_FILES] if PLAIN else PRIOR_FILES):
         xx = sx0 + i * (SP + SG); img("strip", xx, sp_y, SP, f); text("strip", xx + SP / 2, Y_CAP, k, 6.3)
     anch["strip"] = dict(x0=sx0, x1=sx0 + strip_w, y0=sp_y, y1=ov_bottom, cy=sp_y + SP / 2)
     yb = sp_y - 0.075
@@ -225,7 +229,7 @@ def build(numbered=False):
 
     # ---------------- (b) interventions
     path("divider", [(DIV_X, 0.08), (DIV_X, H - 0.08)], head=False, color="BBBBBB", lw=0.6)
-    text("title_b", XB, 0.15, "(b) Test-time intervention on C13", 7.5, bold=True, ha="left")
+    text("title_b", XB, 0.15, ("(b) Test-time interventions" if PLAIN else "(b) Test-time intervention on C13"), 7.5, bold=True, ha="left")
     text("title_b", XB, 0.29, "Celeb-DF v2, mean of 3 seeds", 6.3, ha="left", color=MUTED)
     rows_b = (("cdf0", 0.42, "cdf_input.png", ["HF stream", "knocked out"], NUM["ko_all"], INK),
               ("cdf1", 1.16, "cdf_mouth_blur.png", ["Mouth region", "occluded (blur)"], NUM["occ_mouth"], ACC))
@@ -246,7 +250,7 @@ def build(numbered=False):
     def group(grp, y_bottom, label, dline, v01, v13):
         yl = y_bottom - (0.105 + 0.07 + 2 * BAR_H + BAR_GAP)
         text(grp, XB, yl, label, 6.3, ha="left", color=MUTED); text(grp, XB, yl + 0.105, dline, 5.8, ha="left", color=MUTED)
-        for k, (v, col, lab) in enumerate(((v01, DARK, "C01 (RGB only)"), (v13, BLUE, "C13 (proposed)"))):
+        for k, (v, col, lab) in enumerate(((v01, DARK, "RGB baseline" if PLAIN else "C01 (RGB only)"), (v13, "eb6834" if JOURNAL else BLUE, "RP-Gate" if PLAIN else "C13 (RP-Gate)" if JOURNAL else "C13 (proposed)"))):
             y = yl + 0.175 + k * (BAR_H + BAR_GAP)
             rect(f"{grp}_bar{k}", XB, y, bxv(v) - XB, BAR_H, col)
             text(f"{grp}_val{k}", bxv(v) + 0.04, y + BAR_H / 2, f"{v:.3f}  {lab}", 6.0, ha="left")
@@ -269,6 +273,8 @@ def build(numbered=False):
         for num, grp, cx, cy in marks: P("marker", grp, cx=cx, cy=cy, r=0.085, num=num)
     meta = dict(gap=g, node_cx=node_cx, y_cap_hf=y_cap_hf, label_y_hf=label_y_hf, label_y_rgb=label_y_rgb, ov_y=ov_y, sp_y=sp_y,
                 inset=(ix0, iy0, R, iy1), panel_b=(DIV_X + 0.04, 0.37, W - 0.02, 1.16 + TS + 0.05), panel_c=(DIV_X + 0.04, yl1 - 0.07, W - 0.02, Y_CAP + 0.07))   # crops below the panel titles
+    if PLAIN:   # architecture only: panels (b), (c) and the in-figure titles are left to Figure 2 / Table 2 and the caption
+        pr = [p for p in pr if p["grp"] not in ("divider", "title_a", "title_b", "title_c", "axis") and not p["grp"].startswith(("cdf", "fsh"))]
     return pr, anch, meta
 
 
@@ -370,7 +376,7 @@ def qa(prims, anch, meta, label):
 def render_mpl(prims, out_png, out_pdf=None, dpi=400):
     import matplotlib.image as mpimg
     from matplotlib.patches import Polygon, FancyBboxPatch, Ellipse, Rectangle
-    fig = plt.figure(figsize=(W, H), dpi=100)
+    fig = plt.figure(figsize=(W, H - YT), dpi=100)
     ax = fig.add_axes([0, 0, 1, 1]); ax.axis("off")
     def rich(x, y, segs, size, bold, ha, color, z):
         w, asc, desc = measure(segs, size, bold)
@@ -412,7 +418,7 @@ def render_mpl(prims, out_png, out_pdf=None, dpi=400):
             ztop = len(prims) + 10
             ax.add_patch(Ellipse((p["cx"], p["cy"]), 2 * p["r"], 2 * p["r"], facecolor=hx(MARK), edgecolor="white", lw=0.7, zorder=ztop))
             rich(p["cx"], p["cy"], str(p["num"]), 6.5 if p["num"] < 10 else 5.4, True, "center", WHITE, ztop + 1)
-    ax.set_xlim(0, W); ax.set_ylim(H, 0)
+    ax.set_xlim(0, W); ax.set_ylim(H, YT)
     fig.savefig(out_png, dpi=dpi)
     if out_pdf: fig.savefig(out_pdf)
     plt.close(fig)
@@ -513,6 +519,9 @@ def crop(src, box_in, dst, dpi=400):
 
 
 def main():
+    global W, YT
+    if PLAIN:
+        W, YT = R + 0.08, 0.24
     from pptx import Presentation
     from pptx.util import Inches
     import fig_teaser_guide as guide
@@ -523,6 +532,11 @@ def main():
     iss_n, rep_n = qa(numbered, anch_n, meta, "numbered figure")
     report = rep + rep_n[:1] + [f"  ! {s}" for s in iss_n]
     open(f"{FIGDIR}/fig_teaser_qa.txt", "w").write("\n".join(report) + "\n"); print("\n".join(report))
+    if JOURNAL:
+        out = "results/paper/biomimetics_v2/figures" if PLAIN else "results/paper/applsci/figures"; os.makedirs(out, exist_ok=True)
+        render_mpl(clean, f"{out}/fig1_overview.png", f"{out}/fig1_overview.pdf"); print("wrote", out + "/fig1_overview.*")
+        if iss: sys.exit(f"layout QA found {len(iss)} issue(s)")
+        return
     render_mpl(clean, f"{FIGDIR}/fig_teaser.png", f"{FIGDIR}/fig_teaser.pdf")
     render_mpl(numbered, f"{FIGDIR}/fig_teaser_numbered.png")
     crop(f"{FIGDIR}/fig_teaser.png", meta["panel_b"], f"{FIGDIR}/fig_teaser_panel_b.png")

@@ -1,0 +1,5 @@
+# C01AX: C01A (RGB + dense auxiliary head only) on the Xception backbone (14 §3 E8). Completes the auxiliary-loss control
+# for the second backbone, where C13X did not improve on C01X.
+inherit: configs/conditions/C01A.yaml
+run: {condition: C01AX}
+model: {backbone: legacy_xception.tf_in1k, hf_channels: 56}

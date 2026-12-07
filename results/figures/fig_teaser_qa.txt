@@ -6,5 +6,6 @@
   left edges (enc_rgb, srm, overlay): 1.1200, 1.1200, 1.1200  (X0 = 1.12)
   gate centre 3.0606 = prior strip centre 3.0606
   bottom edges (overlay, strip): 3.3547, 3.3547; caption line y = 3.425 (bottom row, axis labels)
-  tightest gaps between different groups (in): cdf_bar0–cdf_bar1 0.030; fsh_bar0–fsh_bar1 0.030; cdf–cdf_bar0 0.034; fsh–fsh_bar0 0.034; cdf_bar0–cdf_val0 0.040; cdf_bar1–cdf_val1 0.040; fsh_bar0–fsh_val0 0.040; fsh_bar1–fsh_val1 0.040
-== numbered figure: 0 issue(s)
+  tightest gaps between different groups (in): lbl_rgb–enc_rgb 0.059; lbl_pr–overlay 0.059; lbl_hf–srm 0.071; enc_hf–cube_h 0.092; fusion–cube_t 0.124; srm–lbl_pr 0.127; fusion–gated 0.138; enc_rgb–cube_f 0.139
+== numbered figure: 1 issue(s)
+  ! margin: inset(shape) (5.135, 2.529, 5.305, 2.699)

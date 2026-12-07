@@ -64,11 +64,17 @@ class Detector(nn.Module):
         self.grad_ckpt = False
         self.backbone = timm.create_model(m["backbone"], pretrained=m.get("pretrained", True), num_classes=2,
                                           drop_rate=float(m.get("drop_rate", 0.0)), in_chans=3)
-        # Non-EfficientNet backbones (R0-X Xception) have no stride-8/16 taps: plain RGB classifier only.
+        # Non-EfficientNet backbones (R0-X Xception) have no stride-8/16 taps: the plain RGB classifier uses forward_features;
+        # the HF / aux-head conditions (14 §3 E3) rebuild the backbone as a timm features_only net tapped at strides 8/16/32.
         self._generic = not (hasattr(self.backbone, "conv_stem") and hasattr(self.backbone, "blocks"))
+        self._taps = False
         if self._generic:
-            assert self.stream == "R" and not self.use_aux and not self.feat_mod and not self.input_prior, \
-                "non-EfficientNet backbones support the plain RGB classifier only (R0-X)"
+            assert not self.feat_mod and not self.input_prior, "non-EfficientNet backbones: no feature modulation / input prior"
+            if self.stream == "RH" or self.use_aux:
+                red = timm.create_model(m["backbone"], pretrained=False, features_only=True).feature_info.reduction()
+                self.backbone = timm.create_model(m["backbone"], pretrained=m.get("pretrained", True), features_only=True,
+                                                  out_indices=tuple(red.index(r) for r in (8, 16, 32)))
+                self._taps = True
         if self.input_prior:  # A1: widen conv_stem, new channels zero-initialised
             old = self.backbone.conv_stem
             new = nn.Conv2d(in_chans, old.out_channels, old.kernel_size, old.stride, old.padding, bias=False)
@@ -83,27 +89,31 @@ class Detector(nn.Module):
             self.backbone.train()
         c8 = f8_.shape[1] if f8_ is not None else 0
         c16 = f16_.shape[1] if f16_ is not None else 0
-        self.num_head = self.backbone.num_features  # conv_head output (1792 for B4)
+        self.num_head = self.backbone.feature_info.channels()[-1] if self._taps else self.backbone.num_features  # 1792 for B4
         self.c8 = c8
+        hc = int(m.get("hf_channels", c8))   # HF stream width; = c8 on B4 (56), fixed to 56 on other backbones so the HF stream is identical
+        assert self.stream != "RH" or hc == c8 or self.fusion == "hf_only", "late fusion adds f8 to the HF term: hf_channels must equal the stride-8 width"
 
         if self.use_aux:
             self.aux_head = nn.Conv2d(c16, 2, 1)
         if self.stream == "RH":
-            self.hf = HFBranch(out_channels=c8)
+            self.hf = HFBranch(out_channels=hc)
             if self.hf_map == "per_region" and self.K > 1:   # φ_k: one 1x1 conv 56 -> 56K, every φ_k initialised from φ
-                self.phi_k = nn.Conv2d(c8, c8 * self.K, 1)
+                self.phi_k = nn.Conv2d(hc, hc * self.K, 1)
                 with torch.no_grad():
                     self.phi_k.weight.copy_(self.hf.phi.weight.repeat(self.K, 1, 1, 1))
                     self.phi_k.bias.copy_(self.hf.phi.bias.repeat(self.K))
             if self.hf_map == "shared_weighted":
                 self.beta = nn.Parameter(torch.zeros(self.K))    # w = K·softmax(β), starts uniform
             if self.use_hf_head:
-                self.hf_head = nn.Conv2d(c8, 2, 1)
+                self.hf_head = nn.Conv2d(hc, 2, 1)
             tail_w = int(m.get("tail_width", 128))
-            self.tail = nn.Sequential(conv_block(c8, tail_w, 2), conv_block(tail_w, tail_w, 2))
+            self.tail = nn.Sequential(conv_block(hc, tail_w, 2), conv_block(tail_w, tail_w, 2))
             self.classifier = nn.Linear(self.num_head + tail_w, 2)
         else:
             self.classifier = None  # use backbone.classifier
+            if self._taps:  # R stream + aux head on a features_only backbone (C01A*): its own linear head, trained like the backbone's
+                self.rgb_fc = nn.Linear(self.num_head, 2)
         if self.feat_mod and self.feat_mod.get("mode", "alpha") == "alpha":
             self.alpha = nn.Parameter(torch.tensor(float(self.feat_mod.get("alpha_init", 1.0))))
 
@@ -123,6 +133,8 @@ class Detector(nn.Module):
     # --- RGB backbone with taps -------------------------------------------------------------
     def _rgb_forward(self, x: torch.Tensor, P: torch.Tensor | None):
         b = self.backbone
+        if self._taps:
+            return tuple(b(x))  # (f8, f16, f32)
         if self._generic:
             return None, None, b.forward_features(x)
         x = b.conv_stem(x)
@@ -158,7 +170,7 @@ class Detector(nn.Module):
             c = torch.softmax(aux_logits.float(), 1).max(1, keepdim=True).values  # confidence (B,1,h16,w16)
             out["c16"] = c
         if self.stream == "R":
-            logits = self.backbone.get_classifier()(g_rgb)
+            logits = self.rgb_fc(g_rgb) if self._taps else self.backbone.get_classifier()(g_rgb)
         else:
             h = self.hf(image)                                 # (B,c8,h8,w8), already φ(·) for the shared map
             if self.use_hf_head:
@@ -166,11 +178,11 @@ class Detector(nn.Module):
             if self.gate == "none":
                 hf_term = h
             else:
-                P8 = F.adaptive_avg_pool2d(prior, f8.shape[-2:])               # (B,K,h8,w8)
+                P8 = F.adaptive_avg_pool2d(prior, h.shape[-2:])                # (B,K,h8,w8); = f8 size on B4
                 if self.gate == "P":
                     G = P8
                 else:
-                    c8 = F.interpolate(out["c16"], size=f8.shape[-2:], mode="bilinear", align_corners=False)
+                    c8 = F.interpolate(out["c16"], size=h.shape[-2:], mode="bilinear", align_corners=False)
                     if self.gate == "one_minus_c":
                         G = (1 - c8).expand(-1, P8.shape[1], -1, -1) / P8.shape[1]
                     elif self.gate == "c_times_P":

@@ -1,0 +1,7 @@
+# C01A (14 §3 E7): C01 + the dense auxiliary head only (RGB stride-16 per-position CE, lambda_aux 1), no HF stream, no
+# prior, no region loss. Tests 09 §5.3's hypothesis that the C13 gain comes from the auxiliary head shared by the
+# two-stream conditions rather than from the HF stream or the region prior.
+inherit: configs/base.yaml
+run: {condition: C01A}
+model: {stream: R, aux_head: {lambda_aux: 1.0}}
+train: {optimizer: {weight_decay_aux: 0.0}}

@@ -1,0 +1,5 @@
+# C16X: C16 on the Xception backbone (14 §3 E3). Only the RGB backbone changes: same recipe, augmentation and HF stream
+# (hf_channels 56 as on B4); stride-8/16/32 taps come from timm features_only (detector._taps).
+inherit: configs/conditions/C16.yaml
+run: {condition: C16X}
+model: {backbone: legacy_xception.tf_in1k, hf_channels: 56}

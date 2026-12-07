@@ -16,9 +16,10 @@ SCORE_COLS = ["vkey", "video_id", "method", "label", "frame_idx", "logit_real", 
 
 
 @torch.no_grad()
-def score_dataset(model, df: pd.DataFrame, cfg: dict, device="cuda", batch_size: int | None = None, num_workers: int | None = None) -> tuple[pd.DataFrame, dict]:
-    """Returns (scores DataFrame, perf dict with img/s and peak memory)."""
-    ds = FrameDataset(df, cfg, train=False, template_path=cfg["data"].get("template_sdf", ""))
+def score_dataset(model, df: pd.DataFrame, cfg: dict, device="cuda", batch_size: int | None = None, num_workers: int | None = None,
+                  dataset_cls=FrameDataset, **ds_kwargs) -> tuple[pd.DataFrame, dict]:
+    """Returns (scores DataFrame, perf dict with img/s and peak memory). dataset_cls/ds_kwargs: e.g. src.perturb.PerturbedDataset."""
+    ds = dataset_cls(df, cfg, train=False, template_path=cfg["data"].get("template_sdf", ""), **ds_kwargs)
     bs = batch_size or cfg["train"].get("eval_batch_size", 128)
     nw = cfg["system"]["num_workers"] if num_workers is None else num_workers
     dl = DataLoader(ds, batch_size=bs, shuffle=False, num_workers=nw, pin_memory=True, persistent_workers=False)

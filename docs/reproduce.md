@@ -62,7 +62,16 @@ python -m src.train --config configs/base.yaml configs/conditions/C01.yaml --set
 
 # 전체 Tier 1 (54회, 한 번에 하나씩, 끝난 실행은 건너뜀)
 scripts/run_tier1.sh all
+
+# 저널 원고의 추가 실험 (모두 시드 3개, 끝난 실행은 건너뜀)
+scripts/run_e3.sh      # Xception으로 C01·C02·C13·C16·C23 반복 (15회)
+scripts/run_e7.sh      # 보조 손실 대조군 C01A (3회)
+scripts/run_e8.sh      # C01AX, 그리고 ResNet-50·ConvNeXt-T로 C01·C01A·C13·C23 (27회)
+scripts/run_e12.sh     # FF++ c40 평가와 7가지 화질 저하 평가 (학습 없음)
 ```
+
+- ConvNeXt-T는 공통 학습률(2×10⁻⁴)로는 기준 모델이 학습 데이터에도 맞지 않아, 5×10⁻⁵로 다시 학습했습니다.
+  첫 시도 12회는 `runs_failed/`에 그대로 남겼습니다.
 
 - 결과는 `runs/<run_id>/`에 저장됩니다: `config.yaml`(실제 쓴 설정), `val_log.csv`(검증 AUC 기록), `ckpt_best.pth`, `scores/`(평가 점수), `perf.json`(속도·메모리), `tb/`(텐서보드).
 - 학습이 중간에 끊겨도 같은 명령을 다시 실행하면 `ckpt_last.pth`에서 이어서 학습합니다.
@@ -88,6 +97,20 @@ python scripts/fig_teaser_assets.py        # 그림 1 재료(학습된 C13 체�
 python scripts/fig_teaser.py               # 그림 1 PNG/PDF/PPT와 설명 문서
 python scripts/fig_architecture_pptx.py    # 모델 구조도 PPT
 ```
+
+저널 원고(MDPI *Biomimetics* 투고본)의 표와 그림:
+
+```bash
+python scripts/journal_analysis.py --stats          # results/summary/journal_*.csv, stats_journal_*.csv
+                                                    # (실행별 AUC, 검증·체크포인트 평균·오라클 선택 비교, 백본별 Holm 검정)
+python scripts/journal_tables_tex.py                # 표 2–4의 숫자 (LaTeX 표 초안)
+python scripts/fig_journal.py --plain --out results/paper_figures   # 그림 2(시험 시 개입), 그림 3(백본 비교)
+python scripts/fig_prior_assets.py                  # 그림 1의 부위 윤곽선·흑백 마스크 (데이터 필요)
+python scripts/fig_teaser.py --journal --plain      # 그림 1 구조도 (fig_teaser_assets.py 결과 필요)
+```
+
+- 원고의 표와 그림은 실험 코드 대신 이름을 씁니다(C13 → RP-Gate 등). 대응표는 [conditions.md](conditions.md)에 있습니다.
+- 그림 스크립트는 글자 겹침을 자동 점검하고, 겹침이 있으면 실패로 끝납니다.
 
 ## 소요 시간 참고 (RTX 5090, 다른 사용자와 GPU 공유)
 

@@ -1,0 +1,32 @@
+{
+ "iters": 35940,
+ "imgs": 1150080,
+ "train_s": 1177.2090094089508,
+ "data_wait_s": 223.8990340232849,
+ "oom": 0,
+ "resumes": 0,
+ "v_train": 976.954806502397,
+ "data_wait_frac": 0.1901948016314447,
+ "max_mem_alloc_gib": 2.0559844970703125,
+ "max_mem_reserved_gib": 3.421875,
+ "wall_s": 1440.1654510498047,
+ "gpu_h": 0.40004595862494574,
+ "n_iter_per_epoch": 3596,
+ "batch_size": 32,
+ "condition": "C23X",
+ "num_workers": 8,
+ "best_point": 6,
+ "best_val_frame_auc": 0.9818099704814911,
+ "free_mib_at_start": 7079,
+ "module_norms": {
+  "aux_head": 0.02537,
+  "hf.blocks": 0.04833,
+  "hf.phi": 0.07152,
+  "phi_k": 0.07236,
+  "hf_head": 0.09169,
+  "tail": 0.02941,
+  "classifier": 0.09525
+ },
+ "gate_mean_last": 0.20000000298023224,
+ "nvidia_smi_proc_mib": "4132"
+}

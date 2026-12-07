@@ -201,8 +201,9 @@ def main():
     if wd_aux is None:
         params = model.parameters()
     else:
-        bb = [p for n, p in model.named_parameters() if n.startswith("backbone.")]
-        aux = [p for n, p in model.named_parameters() if not n.startswith("backbone.")]
+        is_bb = lambda n: n.startswith(("backbone.", "rgb_fc."))   # rgb_fc = the RGB classifier of tapped backbones (C01A*), decayed like backbone.classifier on B4
+        bb = [p for n, p in model.named_parameters() if is_bb(n)]
+        aux = [p for n, p in model.named_parameters() if not is_bb(n)]
         params = [{"params": bb, "weight_decay": float(o["weight_decay"])}, {"params": aux, "weight_decay": float(wd_aux)}]
         print(f"[opt] weight decay: backbone {o['weight_decay']} ({sum(p.numel() for p in bb)} params), other modules {wd_aux} ({sum(p.numel() for p in aux)} params)", flush=True)
     opt = torch.optim.Adam(params, lr=o["lr"], betas=tuple(o["betas"]), eps=o["eps"], weight_decay=o["weight_decay"])

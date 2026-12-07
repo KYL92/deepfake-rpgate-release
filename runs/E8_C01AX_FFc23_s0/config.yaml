@@ -1,0 +1,121 @@
+run:
+  stage: E8
+  condition: C01AX
+  seed: 0
+  tag: ''
+  run_id: E8_C01AX_FFc23_s0
+data:
+  train_set: FFc23
+  train_split: train
+  train_methods:
+  - real
+  - DF
+  - F2F
+  - FaceSwap
+  - NT
+  holdout: null
+  manifest: data/manifests/ffc23.csv
+  val_manifest: data/manifests/ffc23.csv
+  eval_sets:
+    FFc23-test:
+      manifest: data/manifests/ffc23.csv
+      split: test
+      methods:
+      - real
+      - DF
+      - F2F
+      - FaceSwap
+      - NT
+    FSh-test:
+      manifest: data/manifests/ffc23.csv
+      split: test
+      methods:
+      - real
+      - FSh
+    CDFv2-test:
+      manifest: data/manifests/cdfv2_test.csv
+      split: test
+  frames_per_video: 32
+  prior:
+    landmarks: LM1
+    boundary: B1
+    d: 8
+    sigma: 4.0
+  template_sdf: datasets/derived/templates/sdf_BT.npy
+model:
+  backbone: legacy_xception.tf_in1k
+  pretrained: true
+  drop_rate: 0.0
+  stream: R
+  gate: none
+  fusion: late
+  aux_head:
+    lambda_aux: 1.0
+  band_loss: null
+  tail_width: 128
+  hf_channels: 56
+train:
+  epochs: 10
+  batch_size: 32
+  accum_steps: 1
+  drop_last: true
+  optimizer:
+    name: adam
+    lr: 0.0002
+    betas:
+    - 0.9
+    - 0.999
+    eps: 1.0e-08
+    weight_decay: 0.0005
+    weight_decay_aux: 0.0
+  scheduler: none
+  precision: bf16
+  channels_last: true
+  grad_checkpointing: false
+  eval_points: dfb19
+  select_by: val_frame_auc
+  eval_batch_size: 128
+  oracle_eval: true
+aug:
+  hflip_p: 0.5
+  rotate:
+    limit:
+    - -10
+    - 10
+    border_mode: reflect_101
+    p: 0.5
+  gaussian_blur:
+    blur_limit:
+    - 3
+    - 7
+    sigma_from_kernel: true
+    p: 0.5
+  color_oneof:
+    p: 0.5
+    brightness: 0.1
+    contrast: 0.1
+    fancy_pca_alpha: 0.1
+    hsv:
+    - 20
+    - 30
+    - 20
+  jpeg:
+    quality_range:
+    - 40
+    - 100
+    p: 0.5
+  normalize:
+    mean:
+    - 0.5
+    - 0.5
+    - 0.5
+    std:
+    - 0.5
+    - 0.5
+    - 0.5
+system:
+  mem_fraction: 0.2355
+  num_workers: 8
+  pin_memory: true
+  cudnn_benchmark: true
+  min_free_mib: 9216
