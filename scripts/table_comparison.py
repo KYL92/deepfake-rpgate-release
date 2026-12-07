@@ -13,28 +13,31 @@ import os, sys
 import pandas as pd
 
 SRC = "results/figures/fig1_data.csv"
-MODEL = {"base": "EfficientNet-B4\n(RGB 단일 스트림)", "two": "EfficientNet-B4\n+ HF 스트림\n(이중 스트림)"}
+MODEL = {"base": "EfficientNet-B4\n(RGB stream only)", "two": "EfficientNet-B4\n+ HF stream\n(two streams)"}
 METHOD = {
-    "C01": "기준 모델(추가 기법 없음)",
-    "C05": "기관 마스크를 RGB 특징에 곱함(선행 방식 재현)",
-    "C02": "HF 스트림만 추가(게이팅·보조 손실 없음)",
-    "C23": "균일 사전 맵으로 게이팅(위치 정보 없음)",
-    "C16": "얼굴 전체 사전 맵으로 게이팅(1채널)",
-    "C14": "경계 밴드 사전 맵으로 게이팅(1채널)",
-    "C13": "5개 영역 사전 맵으로 게이팅(제안)",
-    "C13L": "5개 영역, 프레임별 랜드마크로 영역 설정",
-    "C13IB": "5개 영역 + 신뢰도 게이트 (1 − c)",
-    "C17": "5개 영역, 영역 MIL 손실 제거",
-    "C19": "5개 영역 + 조작 마스크 감독",
+    "C01": "RGB baseline (no added components)",
+    "C05": "Organ masks on RGB features (prior method)",
+    "C02": "HF stream only (no gating, no auxiliary losses)",
+    "C23": "Gating by a uniform map (no spatial information)",
+    "C16": "Gating by a whole-face mask (one channel)",
+    "C14": "Gating by the boundary band (one channel)",
+    "C13": "Gating by five region maps (RP-Gate)",
+    "C13L": "Five regions from per-frame landmarks",
+    "C13IB": "Five regions + confidence gate (1 − c)",
+    "C17": "Five regions, region MIL losses removed",
+    "C19": "Five regions + mask-label supervision",
 }
-SETS = [("CDFv2-test", "Celeb-DF v2", "교차 데이터셋"), ("FSh-test", "FaceShifter", "미학습 조작")]
-CAPTION = "모델과 적용 방법별 성능 비교(FF++ c23 학습, 프레임 단위 AUC, 3개 시드 평균 ± 표준편차)"
-NOTE = ("주: AUC = ROC 곡선 아래 면적(0.5 무작위, 1 완벽한 판별). Celeb-DF v2 = 학습에 쓰지 않은 데이터셋, FaceShifter = 학습에 쓰지 않은 조작. "
-        "모든 모델은 같은 레시피로 학습했고 FF++ 검증 AUC가 최대인 시점의 모델로 평가했다. Δ = 기준 모델 C01 대비 평균 차이(검정하지 않은 기술 통계). "
-        "굵은 글씨 = 열 최고값. HF 스트림 = SRM 고역통과 잔차를 처리하는 고주파 갈래. 영역 사전 맵 = 평균 얼굴의 영역을 미리 정한 고정 지도. "
-        "C23·C16·C14·C13·C13L·C13IB·C19는 밀집 보조 손실과 영역 MIL 손실을 함께 쓰고, C17은 MIL 손실만 뺐다. "
-        "사전 등록 검정에서 C13 대 C01은 Celeb-DF v2 +0.037(Holm 보정 p = 0.028), FaceShifter +0.043(보정 전 p = 0.012)으로 유의했고, "
-        "C13과 영역 구성 변형(C14·C16·C23)의 차이는 유의하지 않았다(Holm 보정 p ≥ 0.603). 자료: results/figures/fig1_data.csv.")
+SETS = [("CDFv2-test", "Celeb-DF v2", "cross-dataset"), ("FSh-test", "FaceShifter", "unseen manipulation")]
+CAPTION = "Comparison of models and configurations (trained on FF++ c23; frame-level AUC; mean ± standard deviation over three seeds)"
+NOTE = ("Notes: AUC = area under the ROC curve (0.5 chance, 1.0 perfect separation). Celeb-DF v2 = a dataset not used for training; "
+        "FaceShifter = a manipulation not used for training. All models share the training recipe and are evaluated at the checkpoint with "
+        "the highest FF++ validation AUC. Δ = mean difference from the RGB baseline C01 (descriptive, not tested). "
+        "Bold = highest value in the column. HF stream = high-frequency stream processing the SRM high-pass residual. "
+        "Region map = fixed map of face regions predefined on the mean face. "
+        "C23, C16, C14, C13, C13L, C13IB and C19 use both the dense auxiliary loss and the region MIL losses; C17 removes only the MIL losses. "
+        "In the pre-registered tests, C13 vs. C01 was significant on Celeb-DF v2 (+0.037, Holm-adjusted p = 0.028) and on FaceShifter "
+        "(+0.043, unadjusted p = 0.012), whereas the differences between C13 and the layout controls (C14, C16, C23) were not significant "
+        "(Holm-adjusted p ≥ 0.603). Data: results/figures/fig1_data.csv.")
 
 
 def load():
@@ -63,7 +66,7 @@ def fmt_delta(r, es):
 
 
 def markdown(rows, best):
-    L = [f"**표.** {CAPTION}", "", "| 코드 | 모델 | 적용 방법 | Celeb-DF v2 AUC | Δ | FaceShifter AUC | Δ |", "|:-:|:-:|:--|:-:|:-:|:-:|:-:|"]
+    L = [f"**Table.** {CAPTION}", "", "| Code | Model | Configuration | Celeb-DF v2 AUC | Δ | FaceShifter AUC | Δ |", "|:-:|:-:|:--|:-:|:-:|:-:|:-:|"]
     prev = None
     for r in rows:
         model = r["model"].replace("\n", " ") if r["group"] != prev else r["model"].replace("\n", " ")
@@ -92,7 +95,7 @@ def docx(rows, best, out):
     st = doc.styles["Normal"]; st.font.name = B.LATIN_FONT; st.font.size = Pt(9); st.element.rPr.rFonts.set(qn("w:eastAsia"), B.BODY_FONT)
     sec = doc.sections[0]; sec.page_height, sec.page_width = Mm(297), Mm(210)
     sec.top_margin = sec.bottom_margin = Mm(25); sec.left_margin = sec.right_margin = Mm(20)
-    B.para(doc, f"**표.** {CAPTION}", 8.5, WD_ALIGN_PARAGRAPH.LEFT, space_after=3)
+    B.para(doc, f"**Table.** {CAPTION}", 8.5, WD_ALIGN_PARAGRAPH.LEFT, space_after=3)
     n = 2 + len(rows); t = doc.add_table(rows=n, cols=7); t.alignment = WD_TABLE_ALIGNMENT.CENTER; t.autofit = False
     for j, w in enumerate(WIDTHS): t.columns[j].width = Cm(w)
     # merges: three header cells span two rows; dataset headers span two columns; model cells span their group
@@ -111,7 +114,7 @@ def docx(rows, best, out):
             if k: p.add_run().add_break()
             B.add_inline(p, part, size, base_bold=bold)
         cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
-    for j, h in enumerate(["코드", "모델", "적용 방법"]): put(t.cell(0, j), h, bold=True)
+    for j, h in enumerate(["Code", "Model", "Configuration"]): put(t.cell(0, j), h, bold=True)
     for j, (_, name, sub) in zip((3, 5), SETS): put(t.cell(0, j), f"{name}\n({sub})", bold=True)
     for j, h in zip((3, 4, 5, 6), ("AUC", "Δ", "AUC", "Δ")): put(t.cell(1, j), h, bold=True)
     for i, r in enumerate(rows):
@@ -174,7 +177,7 @@ def preview(rows, best, png, pdf):
     y0 = 0.04; cx = lambda a, b: (X[a] + X[b]) / 2
     line = lambda x0, x1, y, lw=0.6: ax.plot([x0, x1], [y, y], color="k", lw=lw, solid_capstyle="butt")
     line(0, TOT, y0, 1.1)
-    for j, h in enumerate(["코드", "모델", "적용 방법"]): ax.text(cx(j, j + 1), y0 + (H0 + H1) / 2, h, ha="center", va="center", fontproperties=fpb)
+    for j, h in enumerate(["Code", "Model", "Configuration"]): ax.text(cx(j, j + 1), y0 + (H0 + H1) / 2, h, ha="center", va="center", fontproperties=fpb)
     for (a, b), (_, name, sub) in zip(((3, 5), (5, 7)), SETS):
         ax.text(cx(a, b), y0 + H0 / 2, f"{name}\n({sub})", ha="center", va="center", fontproperties=fpb, linespacing=1.1)
         line(X[a] + 0.04, X[b] - 0.04, y0 + H0, 0.5)
@@ -231,8 +234,8 @@ def main():
                    **{f"{lab}_{k}": r[f"{es}|{k}"] for es, lab, _ in SETS for k in ("mean", "sd", "delta")}} for r in rows]
                  ).rename(columns=lambda c: c.replace("Celeb-DF v2", "cdfv2").replace("FaceShifter", "fsh")).to_csv("results/summary/table_comparison.csv", index=False, float_format="%.6f")
     open("docs/13_model_method_comparison.md", "w", encoding="utf-8").write(
-        "# 13. 모델·적용 방법별 성능 비교표\n\n> `scripts/table_comparison.py`가 `results/figures/fig1_data.csv`만으로 생성한다. Word 표: `results/paper/table_comparison.docx`, "
-        "미리보기: `results/figures/table_comparison.png`, 데이터: `results/summary/table_comparison.csv`.\n\n" + md + "\n")
+        "# 13. Comparison of Models and Configurations\n\n> Generated by `scripts/table_comparison.py` from `results/figures/fig1_data.csv` alone. Word table: `results/paper/table_comparison.docx`, "
+        "preview: `results/figures/table_comparison.png`, data: `results/summary/table_comparison.csv`.\n\n" + md + "\n")
     try:
         docx(rows, best, "results/paper/table_comparison.docx")
     except ImportError as e:                                   # the Word helpers (build_ksiis_docx, python-docx) are optional

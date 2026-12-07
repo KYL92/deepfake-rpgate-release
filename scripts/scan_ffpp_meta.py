@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""FF++ per-ID metadata and pair relations (protocol "P0 공통 규칙" 1-4) from the c23 manifest.
+"""FF++ per-ID metadata and pair relations (protocol "P0 common rules" 1-4) from the c23 manifest.
 
 Frame counts are the preprocessing grab-loop counts (n_decoded), widths/heights come from the decoder.
 For every original ID a: N_a, W_a, H_a; per method m: fake video id, n_m, W_m, H_m, dx = (W_a - W_m) // 2

@@ -33,7 +33,7 @@ for d in "${dirs[@]}"; do
     $PY scripts/eval_regions.py "$d" --what $what >> logs/eval_regions.log 2>&1 || echo "[eval_all] $id $what failed" >> logs/eval_regions.log
   done
   case "$cond" in
-    C13|C01|C09p|C02)   # content interventions and CAM: proposed model, baseline, and the HF-stream references (06 §6.2 "C1·C13 모두")
+    C13|C01|C09p|C02)   # content interventions and CAM: RP-Gate, RGB baseline, and the HF-stream references (06 §6.2 "both C1 and C13")
       for reg in band eyes nose mouth skin; do
         yield_to_queue
         $PY scripts/eval_regions.py "$d" --what occlude --regions $reg --occ-modes blur >> logs/eval_regions.log 2>&1

@@ -25,7 +25,7 @@ def finished(run_id: str) -> bool:
 
 def md(df: pd.DataFrame, nd: int = 3) -> str:
     if len(df) == 0:
-        return "_(없음)_\n"
+        return "_(none)_\n"
     f = df.copy()
     for c in f.columns:
         if f[c].dtype.kind == "f":
@@ -143,33 +143,33 @@ def main():
     bud.to_csv(f"{a.out}/budget_runs.csv", index=False)
     # --- markdown ----------------------------------------------------------------------------------------------------
     n_done = len(runs); gpu_total = bud.gpu_h.sum() if len(bud) else 0.0
-    L = [f"# Tier 1 결과 수집 ({pd.Timestamp.now():%Y-%m-%d %H:%M})\n",
-         f"완료 실행 {n_done} / 계획 {PLANNED} (C1 3회는 R0 재사용), 합계 {gpu_total:.1f} GPU-h.\n",
-         "## 용어\n",
-         "| 약어 | 뜻 |\n|---|---|",
-         "| A_val | 검증(val) frame AUC가 가장 높은 시점의 체크포인트로 잰 테스트 AUC(사전 등록 1차 지표) |",
-         "| mean19 | 19개 평가 시점마다 잰 테스트 frame AUC의 평균(선택 방식과 무관한 궤적 요약, 보조 지표; 05 §6) |",
-         "| frame / video AUC | 프레임 점수 / 영상별 프레임 평균 점수로 잰 ROC 아래 면적 |",
-         "| FFc23-test | FaceForensics++ c23 테스트(실제 + DF·F2F·FaceSwap·NT), FFc23-test:X = 실제 대 조작 X만 |",
-         "| FSh-test | FaceShifter(학습에 쓰지 않은 조작) 테스트 | ",
-         "| CDFv2-test | Celeb-DF v2 테스트(교차 데이터셋) |",
-         "| LOMO | leave-one-manipulation-out: 조작 하나를 학습에서 빼고 그 조작으로 평가 |",
-         "| 영역 차단(knockout) | 테스트 시 영역 k의 게이트를 0으로 두었을 때의 AUC 변화(ΔAUC = 차단 − 기본) |",
-         "| 영역 가림(occlusion) | RGB 입력에서 영역 k를 흐림(blur)·평균색(mean)으로 지웠을 때의 AUC 변화 |",
-         "| prior 교체(swap) | B-R = 다른 프레임의 영역 prior, B-U = 균일 prior로 바꿔 넣었을 때의 AUC 변화 |",
-         "| CAM 집중비 | Grad-CAM 질량 중 영역 k 안의 비율 ÷ 영역 k의 면적 비율(1 = 선호 없음) |",
-         "| w_phi_k, w_tail | 영역별 HF 투영 φ_k와 HF 꼬리 합성곱의 평균 |가중치|(0이면 HF 경로가 죽은 것; 08 고장 점검) |\n",
-         "## 1. 조건별 A_val frame AUC (시드 평균 ± 표준편차, n = 시드 수)\n"]
+    L = [f"# Tier 1 Results ({pd.Timestamp.now():%Y-%m-%d %H:%M})\n",
+         f"Finished runs: {n_done} of {PLANNED} planned (the three C1 runs reuse R0); total {gpu_total:.1f} GPU-h.\n",
+         "## Terms\n",
+         "| Abbreviation | Meaning |\n|---|---|",
+         "| A_val | Test AUC at the checkpoint with the highest validation frame AUC (pre-registered primary metric) |",
+         "| mean19 | Mean test frame AUC over the 19 evaluation points (trajectory summary independent of checkpoint selection; secondary metric; 05 §6) |",
+         "| frame / video AUC | Area under the ROC curve from frame scores / from per-video mean frame scores |",
+         "| FFc23-test | FaceForensics++ c23 test set (real + DF, F2F, FaceSwap, NT); FFc23-test:X = real vs. manipulation X only |",
+         "| FSh-test | FaceShifter test set (a manipulation not used for training) | ",
+         "| CDFv2-test | Celeb-DF v2 test set (cross-dataset) |",
+         "| LOMO | Leave-one-manipulation-out: one manipulation is held out of training and used for evaluation |",
+         "| Region knockout | AUC change when the gate of region k is set to 0 at test time (ΔAUC = knockout − default) |",
+         "| Region occlusion | AUC change when region k is erased from the RGB input by blurring (blur) or the mean color (mean) |",
+         "| Prior swap | AUC change when the region prior is replaced by that of another frame (B-R) or by a uniform prior (B-U) |",
+         "| CAM concentration | Fraction of Grad-CAM mass inside region k ÷ area fraction of region k (1 = no preference) |",
+         "| w_phi_k, w_tail | Mean |weight| of the per-region HF projection φ_k and of the HF tail convolution (0 = dead HF path; 08 fault check) |\n",
+         "## 1. A_val frame AUC by condition (mean ± standard deviation over seeds, n = number of seeds)\n"]
     show = cond[["condition"] + [c for c in cond.columns if c.endswith("|mean") or c.endswith("|std") or c.endswith("|count")]]
     L.append(md(show))
-    L.append("\n## 2. 실행별\n"); L.append(md(per_run.drop(columns=[c for c in per_run.columns if c.startswith("video:")], errors="ignore")))
+    L.append("\n## 2. Per run\n"); L.append(md(per_run.drop(columns=[c for c in per_run.columns if c.startswith("video:")], errors="ignore")))
     if len(lomo):
-        L.append("\n## 3. LOMO (hold-out 조작의 AUC = FFc23-test:hold-out)\n"); L.append(md(lomo))
+        L.append("\n## 3. LOMO (AUC on the held-out manipulation = FFc23-test:hold-out)\n"); L.append(md(lomo))
     for name, t in reg_tables.items():
-        L.append(f"\n## 영역 분석: {name} (ΔAUC = 개입 − 기본, 시드 평균; 음수 = 그 영역을 없애면 성능이 떨어짐)\n"); L.append(md(t))
+        L.append(f"\n## Region analysis: {name} (ΔAUC = intervention − default, mean over seeds; negative = removing the region lowers performance)\n"); L.append(md(t))
     if len(cam):
-        L.append("\n## CAM 집중비 (가짜 프레임, 영상 평균 → 조작 평균 → 시드 평균)\n"); L.append(md(cam_mean, 2))
-    L.append("\n## 예산\n"); L.append(md(bud, 2))
+        L.append("\n## CAM concentration (fake frames; mean over videos → manipulations → seeds)\n"); L.append(md(cam_mean, 2))
+    L.append("\n## Budget\n"); L.append(md(bud, 2))
     open(f"{a.out}/tier1_summary.md", "w").write("\n".join(L))
     print(f"[collect] {n_done} runs -> {a.out}/tier1_summary.md"); print(md(show))
 

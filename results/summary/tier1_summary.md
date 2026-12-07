@@ -1,25 +1,25 @@
-# Tier 1 결과 수집 (2026-12-08 01:28)
+# Tier 1 Results (2026-12-08 01:39)
 
-완료 실행 57 / 계획 54 (C1 3회는 R0 재사용), 합계 61.9 GPU-h.
+Finished runs: 57 of 54 planned (the three C1 runs reuse R0); total 61.9 GPU-h.
 
-## 용어
+## Terms
 
-| 약어 | 뜻 |
+| Abbreviation | Meaning |
 |---|---|
-| A_val | 검증(val) frame AUC가 가장 높은 시점의 체크포인트로 잰 테스트 AUC(사전 등록 1차 지표) |
-| mean19 | 19개 평가 시점마다 잰 테스트 frame AUC의 평균(선택 방식과 무관한 궤적 요약, 보조 지표; 05 §6) |
-| frame / video AUC | 프레임 점수 / 영상별 프레임 평균 점수로 잰 ROC 아래 면적 |
-| FFc23-test | FaceForensics++ c23 테스트(실제 + DF·F2F·FaceSwap·NT), FFc23-test:X = 실제 대 조작 X만 |
-| FSh-test | FaceShifter(학습에 쓰지 않은 조작) 테스트 | 
-| CDFv2-test | Celeb-DF v2 테스트(교차 데이터셋) |
-| LOMO | leave-one-manipulation-out: 조작 하나를 학습에서 빼고 그 조작으로 평가 |
-| 영역 차단(knockout) | 테스트 시 영역 k의 게이트를 0으로 두었을 때의 AUC 변화(ΔAUC = 차단 − 기본) |
-| 영역 가림(occlusion) | RGB 입력에서 영역 k를 흐림(blur)·평균색(mean)으로 지웠을 때의 AUC 변화 |
-| prior 교체(swap) | B-R = 다른 프레임의 영역 prior, B-U = 균일 prior로 바꿔 넣었을 때의 AUC 변화 |
-| CAM 집중비 | Grad-CAM 질량 중 영역 k 안의 비율 ÷ 영역 k의 면적 비율(1 = 선호 없음) |
-| w_phi_k, w_tail | 영역별 HF 투영 φ_k와 HF 꼬리 합성곱의 평균 |가중치|(0이면 HF 경로가 죽은 것; 08 고장 점검) |
+| A_val | Test AUC at the checkpoint with the highest validation frame AUC (pre-registered primary metric) |
+| mean19 | Mean test frame AUC over the 19 evaluation points (trajectory summary independent of checkpoint selection; secondary metric; 05 §6) |
+| frame / video AUC | Area under the ROC curve from frame scores / from per-video mean frame scores |
+| FFc23-test | FaceForensics++ c23 test set (real + DF, F2F, FaceSwap, NT); FFc23-test:X = real vs. manipulation X only |
+| FSh-test | FaceShifter test set (a manipulation not used for training) | 
+| CDFv2-test | Celeb-DF v2 test set (cross-dataset) |
+| LOMO | Leave-one-manipulation-out: one manipulation is held out of training and used for evaluation |
+| Region knockout | AUC change when the gate of region k is set to 0 at test time (ΔAUC = knockout − default) |
+| Region occlusion | AUC change when region k is erased from the RGB input by blurring (blur) or the mean color (mean) |
+| Prior swap | AUC change when the region prior is replaced by that of another frame (B-R) or by a uniform prior (B-U) |
+| CAM concentration | Fraction of Grad-CAM mass inside region k ÷ area fraction of region k (1 = no preference) |
+| w_phi_k, w_tail | Mean |weight| of the per-region HF projection φ_k and of the HF tail convolution (0 = dead HF path; 08 fault check) |
 
-## 1. 조건별 A_val frame AUC (시드 평균 ± 표준편차, n = 시드 수)
+## 1. A_val frame AUC by condition (mean ± standard deviation over seeds, n = number of seeds)
 
 | condition | FFc23-test|mean | FFc23-test|std | FFc23-test|count | FSh-test|mean | FSh-test|std | FSh-test|count | CDFv2-test|mean | CDFv2-test|std | CDFv2-test|count | FFc23-test:DF|mean | FFc23-test:DF|std | FFc23-test:DF|count | FFc23-test:F2F|mean | FFc23-test:F2F|std | FFc23-test:F2F|count | FFc23-test:FaceSwap|mean | FFc23-test:FaceSwap|std | FFc23-test:FaceSwap|count | FFc23-test:NT|mean | FFc23-test:NT|std | FFc23-test:NT|count | mean19:FFc23-test|mean | mean19:FFc23-test|std | mean19:FFc23-test|count | mean19:FSh-test|mean | mean19:FSh-test|std | mean19:FSh-test|count | mean19:CDFv2-test|mean | mean19:CDFv2-test|std | mean19:CDFv2-test|count |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -36,7 +36,7 @@
 | C23 | 0.984 | 0.001 | 3 | 0.675 | 0.010 | 3 | 0.754 | 0.013 | 3 | 0.989 | 0.002 | 3 | 0.989 | 0.001 | 3 | 0.989 | 0.002 | 3 | 0.970 | 0.002 | 3 | 0.981 | 0.001 | 3 | 0.670 | 0.012 | 3 | 0.748 | 0.008 | 3 |
 
 
-## 2. 실행별
+## 2. Per run
 
 | run_id | stage | condition | holdout | seed | CDFv2-test | FFc23-test | FFc23-test:DF | FFc23-test:F2F | FFc23-test:FaceSwap | FFc23-test:NT | FFc23-val | FFc23-val-LOMO-DF | FFc23-val-LOMO-F2F | FFc23-val-LOMO-FaceSwap | FFc23-val-LOMO-NT | FSh-test | gpu_h | best_point | w_phi_k | w_tail | gate_G | mean19:CDFv2-test | mean19:FFc23-test | mean19:FSh-test | val_best | val_mean19 | n_points |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -99,7 +99,7 @@
 | S5_C13_LOMO-NT_s2 | S5 | C13 | NT | 2 | 0.759 | 0.896 | 0.991 | 0.989 | 0.993 | 0.612 |  |  |  |  | 0.996 | 0.599 | 0.751 | 11 | 0.070 | 0.030 | 0.074 | 0.753 | 0.897 | 0.594 | 0.996 | 0.994 | 19 |
 
 
-## 3. LOMO (hold-out 조작의 AUC = FFc23-test:hold-out)
+## 3. LOMO (AUC on the held-out manipulation = FFc23-test:hold-out)
 
 | condition | holdout | holdout_auc|mean | holdout_auc|std | holdout_auc|count | CDFv2-test|mean | CDFv2-test|std | CDFv2-test|count | FSh-test|mean | FSh-test|std | FSh-test|count |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -113,7 +113,7 @@
 | C13 | NT | 0.623 | 0.013 | 3 | 0.753 | 0.010 | 3 | 0.614 | 0.033 | 3 |
 
 
-## 영역 분석: knockout (ΔAUC = 개입 − 기본, 시드 평균; 음수 = 그 영역을 없애면 성능이 떨어짐)
+## Region analysis: knockout (ΔAUC = intervention − default, mean over seeds; negative = removing the region lowers performance)
 
 | condition | eval_set | all | band | eyes | face | hf | mouth | nose | skin |
 |---|---|---|---|---|---|---|---|---|---|
@@ -182,7 +182,7 @@
 | C23 | FSh-test |  | -0.000 | -0.000 |  |  | -0.000 | -0.000 | -0.000 |
 
 
-## 영역 분석: occlusion_blur (ΔAUC = 개입 − 기본, 시드 평균; 음수 = 그 영역을 없애면 성능이 떨어짐)
+## Region analysis: occlusion_blur (ΔAUC = intervention − default, mean over seeds; negative = removing the region lowers performance)
 
 | condition | eval_set | band | eyes | mouth | nose | skin |
 |---|---|---|---|---|---|---|
@@ -210,7 +210,7 @@
 | C13 | FSh-test | -0.059 | -0.048 | -0.078 | -0.049 | -0.069 |
 
 
-## 영역 분석: swap (ΔAUC = 개입 − 기본, 시드 평균; 음수 = 그 영역을 없애면 성능이 떨어짐)
+## Region analysis: swap (ΔAUC = intervention − default, mean over seeds; negative = removing the region lowers performance)
 
 | condition | eval_set | B-R | B-U |
 |---|---|---|---|
@@ -279,7 +279,7 @@
 | C23 | FSh-test | -0.001 | 0.000 |
 
 
-## CAM 집중비 (가짜 프레임, 영상 평균 → 조작 평균 → 시드 평균)
+## CAM concentration (fake frames; mean over videos → manipulations → seeds)
 
 | condition | tap | eval_set | method | band | eyes | nose | mouth | skin | face | mask |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -316,7 +316,7 @@
 | C13 | rgb8 | FSh-test | FSh | 1.18 | 0.97 | 1.25 | 0.99 | 1.40 | 1.18 |  |
 
 
-## 예산
+## Budget
 
 | run_id | stage | condition | gpu_h | img_s | mem_gib | oom | resumes |
 |---|---|---|---|---|---|---|---|

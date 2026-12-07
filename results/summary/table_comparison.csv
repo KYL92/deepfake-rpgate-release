@@ -1,12 +1,12 @@
 code,model,method,cdfv2_mean,cdfv2_sd,cdfv2_delta,fsh_mean,fsh_sd,fsh_delta
-C01,EfficientNet-B4 (RGB 단일 스트림),기준 모델(추가 기법 없음),0.704133,0.016317,,0.608533,0.011837,
-C05,EfficientNet-B4 (RGB 단일 스트림),기관 마스크를 RGB 특징에 곱함(선행 방식 재현),0.689700,0.030395,-0.014433,0.542100,0.027875,-0.066433
-C02,EfficientNet-B4 + HF 스트림 (이중 스트림),HF 스트림만 추가(게이팅·보조 손실 없음),0.723567,0.046299,0.019433,0.620333,0.034828,0.011800
-C23,EfficientNet-B4 + HF 스트림 (이중 스트림),균일 사전 맵으로 게이팅(위치 정보 없음),0.753600,0.013041,0.049467,0.675067,0.010080,0.066533
-C16,EfficientNet-B4 + HF 스트림 (이중 스트림),얼굴 전체 사전 맵으로 게이팅(1채널),0.758700,0.006252,0.054567,0.665900,0.035247,0.057367
-C14,EfficientNet-B4 + HF 스트림 (이중 스트림),경계 밴드 사전 맵으로 게이팅(1채널),0.730100,0.029631,0.025967,0.656733,0.038222,0.048200
-C13,EfficientNet-B4 + HF 스트림 (이중 스트림),5개 영역 사전 맵으로 게이팅(제안),0.741167,0.020310,0.037033,0.651333,0.019051,0.042800
-C13L,EfficientNet-B4 + HF 스트림 (이중 스트림),"5개 영역, 프레임별 랜드마크로 영역 설정",0.731433,0.011374,0.027300,0.658567,0.026505,0.050033
-C13IB,EfficientNet-B4 + HF 스트림 (이중 스트림),5개 영역 + 신뢰도 게이트 (1 − c),0.742167,0.002201,0.038033,0.657200,0.018323,0.048667
-C17,EfficientNet-B4 + HF 스트림 (이중 스트림),"5개 영역, 영역 MIL 손실 제거",0.740267,0.035470,0.036133,0.656533,0.022521,0.048000
-C19,EfficientNet-B4 + HF 스트림 (이중 스트림),5개 영역 + 조작 마스크 감독,0.720433,0.011851,0.016300,0.667367,0.013400,0.058833
+C01,EfficientNet-B4 (RGB stream only),RGB baseline (no added components),0.704133,0.016317,,0.608533,0.011837,
+C05,EfficientNet-B4 (RGB stream only),Organ masks on RGB features (prior method),0.689700,0.030395,-0.014433,0.542100,0.027875,-0.066433
+C02,EfficientNet-B4 + HF stream (two streams),"HF stream only (no gating, no auxiliary losses)",0.723567,0.046299,0.019433,0.620333,0.034828,0.011800
+C23,EfficientNet-B4 + HF stream (two streams),Gating by a uniform map (no spatial information),0.753600,0.013041,0.049467,0.675067,0.010080,0.066533
+C16,EfficientNet-B4 + HF stream (two streams),Gating by a whole-face mask (one channel),0.758700,0.006252,0.054567,0.665900,0.035247,0.057367
+C14,EfficientNet-B4 + HF stream (two streams),Gating by the boundary band (one channel),0.730100,0.029631,0.025967,0.656733,0.038222,0.048200
+C13,EfficientNet-B4 + HF stream (two streams),Gating by five region maps (RP-Gate),0.741167,0.020310,0.037033,0.651333,0.019051,0.042800
+C13L,EfficientNet-B4 + HF stream (two streams),Five regions from per-frame landmarks,0.731433,0.011374,0.027300,0.658567,0.026505,0.050033
+C13IB,EfficientNet-B4 + HF stream (two streams),Five regions + confidence gate (1 − c),0.742167,0.002201,0.038033,0.657200,0.018323,0.048667
+C17,EfficientNet-B4 + HF stream (two streams),"Five regions, region MIL losses removed",0.740267,0.035470,0.036133,0.656533,0.022521,0.048000
+C19,EfficientNet-B4 + HF stream (two streams),Five regions + mask-label supervision,0.720433,0.011851,0.016300,0.667367,0.013400,0.058833

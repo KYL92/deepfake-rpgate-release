@@ -113,10 +113,10 @@ def main():
     H = np.stack(hists) if hists else np.zeros((0, NB)); np.savez(os.path.join(a.out, f"p07c_hists_{a.split}{a.tag}.npz"), edges=EDGES, method=np.array(list(v.method), dtype="U10"), hist=H)
     pd.DataFrame(labels).to_csv(f"data/mask_region_labels_{a.split}.csv", index=False)
     pd.DataFrame(skipped).to_csv(os.path.join(a.out, f"p07c_skipped_{a.split}{a.tag}.csv"), index=False)
-    md = [f"# P0-7c 마스크 대 랜드마크 영역 ({a.split} 분할, 영상당 {a.frames_per_video}프레임, 밴드 잠정 o={a.band_o:.0f} d={a.band_d:.0f}, 마스크 이진화 > {a.thr})\n",
-          f"영상 수: {v.groupby('method').size().to_dict()}; 건너뜀: {pd.Series([s['status'] for s in skipped]).value_counts().to_dict() if skipped else {}}\n",
-          "## A. 영역별 마스크 덮음 비율 |H_k ∩ M| / |H_k| (영상 중앙값 [bootstrap 95% CI]); 0.5 이상이면 그 영역은 '조작 영역'\n",
-          "| 조작 | " + " | ".join(REG) + " | 마스크 면적 | 마스크 경계 s 중앙값 |\n|---|" + "---|" * (len(REG) + 2)]
+    md = [f"# P0-7c Masks vs. landmark regions ({a.split} split, {a.frames_per_video} frames per video, provisional band o={a.band_o:.0f} d={a.band_d:.0f}, mask binarized at > {a.thr})\n",
+          f"Videos: {v.groupby('method').size().to_dict()}; skipped: {pd.Series([s['status'] for s in skipped]).value_counts().to_dict() if skipped else {}}\n",
+          "## A. Mask coverage per region |H_k ∩ M| / |H_k| (median over videos [bootstrap 95% CI]); a region with ≥ 0.5 counts as 'manipulated'\n",
+          "| Manipulation | " + " | ".join(REG) + " | Mask area | Median mask-boundary s |\n|---|" + "---|" * (len(REG) + 2)]
     for m in METHODS:
         g = v[v.method == m]
         if len(g) == 0:
@@ -124,10 +124,10 @@ def main():
         cells = [f"{np.nanmedian(g[f'cov_{k}']):.2f} [{boot_ci(g[f'cov_{k}'].values, np.median, a.n_boot)[0]:.2f}, {boot_ci(g[f'cov_{k}'].values, np.median, a.n_boot)[1]:.2f}]" for k in REG]
         md.append(f"| {m} | " + " | ".join(cells) + f" | {g.mask_area.mean():.3f} | {np.median(g.bnd_s_median):.0f} |")
     # band rule (06 §2.2): o = median over methods of per-method median boundary s; d = smallest with 4-method mean recall >= 0.70
-    md.append("\n## B. 밴드 재배치 규칙 (06 §2.2)\n")
+    md.append("\n## B. Band relocation rule (06 §2.2)\n")
     per_m_med = {m: float(np.median(v[v.method == m].bnd_s_median)) for m in METHODS if (v.method == m).any()}
     o = float(np.median(list(per_m_med.values()))); o4 = 4 * round(o / 4)
-    md.append(f"- 조작별 마스크 경계 s 중앙값: {per_m_med} → o = {o:.1f} (4-px 격자: {o4:.0f})")
+    md.append(f"- Median mask-boundary s per manipulation: {per_m_med} → o = {o:.1f} (4-px grid: {o4:.0f})")
     mid = (EDGES[:-1] + EDGES[1:]) / 2; res = {}
     for d in (8, 12, 16, 24):
         recs = []
@@ -137,10 +137,10 @@ def main():
                 continue
             Hm = H[sel]; inb = np.abs(mid - o4) <= d
             recs.append(float((Hm[:, inb].sum(1) / np.maximum(Hm.sum(1), 1)).mean()))
-        res[d] = recs; md.append(f"- d = {d}: 조작별 재현율 {[round(x, 2) for x in recs]}, 평균 {np.mean(recs):.3f}")
+        res[d] = recs; md.append(f"- d = {d}: recall per manipulation {[round(x, 2) for x in recs]}, mean {np.mean(recs):.3f}")
     d_sel = next((d for d in (8, 12, 16, 24) if np.mean(res[d]) >= 0.70), 24)
-    md.append(f"\n**확정값 [규칙 적용]: o = {o4:.0f}, d = {d_sel}** (s ∈ [{o4 - d_sel:.0f}, {o4 + d_sel:.0f}])")
-    md.append("\nDF 제외 민감도: " + json.dumps({d: round(float(np.mean([x for m, x in zip([m for m in METHODS if (v.method == m).any()], res[d]) if m != 'DF'])), 3) for d in res}))
+    md.append(f"\n**Final values [rule applied]: o = {o4:.0f}, d = {d_sel}** (s ∈ [{o4 - d_sel:.0f}, {o4 + d_sel:.0f}])")
+    md.append("\nSensitivity without DF: " + json.dumps({d: round(float(np.mean([x for m, x in zip([m for m in METHODS if (v.method == m).any()], res[d]) if m != 'DF'])), 3) for d in res}))
     json.dump({"o": o4, "d": d_sel, "per_method_median_s": per_m_med, "recall": res}, open(os.path.join(a.out, f"p07c_band_rule_{a.split}{a.tag}.json"), "w"), indent=1)
     open(os.path.join(a.out, f"p07c_tables_{a.split}{a.tag}.md"), "w").write("\n".join(md) + "\n"); print("\n".join(md))
 

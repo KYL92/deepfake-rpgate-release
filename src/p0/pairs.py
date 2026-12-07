@@ -1,4 +1,4 @@
-"""P0 pair extraction (protocol "P0 공통 규칙: 짝 프레임 추출과 정렬 검증").
+"""P0 pair extraction (protocol "P0 common rules: paired-frame extraction and alignment check").
 
 For one original test ID a: common indices I_a = linspace(0, N*_a - 1, 32); LM1 (dlib HOG + 81 points) on the
 original frames gives M_a; the same M_a (shifted by dx for centre-cropped F2F/NT) crops the original and all five

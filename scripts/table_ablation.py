@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Table 1 of the KSIIS paper: ablation study in the ✓/✗ style (component columns | metric columns), three blocks
-(a) components, (b) region prior map, (c) gate / supervision variants, all relative to the proposed model C13.
+(a) components, (b) region prior map, (c) gate / supervision variants, all relative to RP-Gate (C13).
 Values: results/summary/condition_means.csv (A_val frame AUC, mean of 3 seeds). Significance vs C13: hierarchical
 bootstrap (results/summary/stats_primary.csv, stats_secondary.csv; CDF-v2 of the pre-registered pairs uses the Holm p).
 Writes the markdown block (stdout or --write-md to replace Table 1 in the manuscript) and a booktabs-style preview
@@ -12,11 +12,11 @@ import pandas as pd
 
 METRICS = [("FFc23-test", "FF++"), ("FSh-test", "FSh"), ("CDFv2-test", "CDF-v2")]
 BLOCKS = [
-    ("(a)", ["HF 스트림", "영역 게이팅", "보조 CE", "영역 MIL"],
+    ("(a)", ["HF stream", "Region gating", "Aux. CE", "Region MIL"],
      [("C13", [1, 1, 1, 1]), ("C17", [1, 1, 1, 0]), ("C02", [1, 0, 0, 0]), ("C01", [0, 0, 0, 0])]),
-    ("(b)", ["경계 밴드", "기관 분리", "위치 정보", "고정 템플릿"],
+    ("(b)", ["Contour band", "Organ split", "Spatial info", "Fixed map"],
      [("C13", [1, 1, 1, 1]), ("C13L", [1, 1, 1, 0]), ("C14", [1, 0, 1, 1]), ("C16", [0, 0, 1, 1]), ("C23", [0, 0, 0, None])]),
-    ("(c)", ["신뢰도 게이트", "마스크 감독"],
+    ("(c)", ["Confidence gate", "Mask supervision"],
      [("C13", [0, 0]), ("C13IB", [1, 0]), ("C19", [0, 1])]),
 ]
 # comparison against C13 for each condition: (stats file, pair name, primary?)
@@ -47,21 +47,26 @@ def markdown(cm, pv):
     codes = [c for _, _, rows in BLOCKS for c, _ in rows]
     sds = {es: [cm.loc[c, es + "|std"] for c in set(codes)] for es, _ in METRICS}
     ns = [p for (c, es), p in pv.items() if p >= 0.05]
-    out = ["**표 1.** 절제 실험(ablation): 구성 요소에 따른 프레임 단위 AUC(FF++ c23 학습, 3개 시드 평균). (a) 구성 요소, (b) 영역 사전 맵, (c) 게이트·감독 변형", ""]
+    out = ["**Table 1.** Ablation study: frame-level AUC by component (trained on FF++ c23; mean of three seeds). (a) Components, (b) region prior map, (c) gate and supervision variants", ""]
     for lab, cols, rows in BLOCKS:
         out.append("| " + " | ".join([lab] + cols + [m for _, m in METRICS]) + " |")
         out.append("|" + "|".join([":-:"] * (1 + len(cols) + len(METRICS))) + "|")
         for code, flags in rows:
             out.append("| " + " | ".join([code] + [MARK[f] for f in flags] + [cell(cm, pv, code, es) for es, _ in METRICS]) + " |")
         out.append("")
-    out.append("주: ✓ 사용, ✗ 미사용, – 해당 없음. HF 스트림: SRM 잔차를 처리하는 고주파 갈래. 영역 게이팅: 영역 사전 맵으로 고주파 특징을 영역별로 곱해 합하는 단계(식 (1)). "
-               "보조 CE: RGB 16×16 특징의 위치마다 진위를 맞히게 하는 밀집 보조 교차 엔트로피. 영역 MIL: 영역 점수 중 하나 이상이 조작 단서를 담도록 하는 다중 인스턴스 학습 손실. "
-               "경계 밴드·기관 분리: 얼굴 윤곽 띠, 눈·코·입·피부를 각각 별도 맵으로 둠. 위치 정보: 맵이 얼굴의 특정 위치를 가리킴(✗는 균일 맵). "
-               "고정 템플릿: 평균 얼굴로 만든 같은 맵을 모든 프레임에 씀(✗는 프레임별 랜드마크). 신뢰도 게이트: 게이트에 RGB 보조 헤드의 확신도 c로 만든 (1 − c)를 곱함. "
-               "마스크 감독: 조작 마스크로 만든 영역 라벨로 학습. "
-               f"* C13과의 차이 p < 0.05(계층적 부트스트랩, CDF-v2는 사전 등록 비교의 Holm 보정 p). 나머지 차이는 모두 p ≥ {min(ns):.3f}. "
-               f"시드 간 표준편차는 FF++ ≤ {max(sds['FFc23-test']):.3f}, FSh {min(sds['FSh-test']):.3f}–{max(sds['FSh-test']):.3f}, "
-               f"CDF-v2 {min(sds['CDFv2-test']):.3f}–{max(sds['CDFv2-test']):.3f}이며 시드별 값은 그림 2에 있다.")
+    out.append("Notes: ✓ used, ✗ not used, – not applicable. HF stream: high-frequency branch processing the SRM residual. Region gating: step that "
+               "multiplies the high-frequency features by each region prior map and sums them (Eq. (1)). "
+               "Aux. CE: dense auxiliary cross-entropy that predicts real or fake at each position of the 16×16 RGB feature map. Region MIL: "
+               "multiple-instance learning loss requiring at least one region score to carry the manipulation cue. "
+               "Contour band, organ split: the face-contour (boundary) band and the eyes, nose, mouth and skin each have a separate map. Spatial info: the "
+               "map points to specific face locations (✗ = uniform map). "
+               "Fixed map: the same map built from the mean face is used for every frame (✗ = per-frame landmarks). Confidence gate: the "
+               "gate is multiplied by (1 − c), where c is the confidence of the RGB auxiliary head. "
+               "Mask supervision: trained with region labels derived from the manipulation masks. "
+               f"* Difference from C13 with p < 0.05 (hierarchical bootstrap; for CDF-v2, the Holm-adjusted p of the pre-registered comparisons). "
+               f"All other differences have p ≥ {min(ns):.3f}. "
+               f"Standard deviations across seeds are ≤ {max(sds['FFc23-test']):.3f} on FF++, {min(sds['FSh-test']):.3f}–{max(sds['FSh-test']):.3f} on FSh "
+               f"and {min(sds['CDFv2-test']):.3f}–{max(sds['CDFv2-test']):.3f} on CDF-v2; per-seed values are shown in Figure 2.")
     return "\n".join(out)
 
 
@@ -112,7 +117,8 @@ def main():
     preview(cm, pv, "results/figures/table1_ablation.png", "results/figures/table1_ablation.pdf")
     if a.write_md:
         t = open(a.write_md, encoding="utf-8").read()
-        s = t.index("**표 1.**"); e = t.index("**표 2.**")
+        mark = lambda n: next(m for m in (f"**Table {n}.**", f"**\ud45c {n}.**") if m in t)   # English or Korean manuscript
+        s = t.index(mark(1)); e = t.index(mark(2))
         t = t[:s] + block + "\n\n" + t[e:]
         open(a.write_md, "w", encoding="utf-8").write(t)
         print("Table 1 replaced in", a.write_md)

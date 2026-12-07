@@ -1,4 +1,4 @@
-"""Shared helpers for the P0 pilot measurements (protocol "P0 항목별 절차")."""
+"""Shared helpers for the P0 pilot measurements (protocol "P0 per-item procedures")."""
 from __future__ import annotations
 import os
 import numpy as np, cv2, yaml
@@ -6,11 +6,11 @@ import numpy as np, cv2, yaml
 from ..data import catalog
 
 METHODS = ["DF", "F2F", "FaceSwap", "NT", "FSh"]
-SWAP_METHODS = ["DF", "FaceSwap", "FSh"]  # 교체형 (face replacement); F2F·NT are re-enactment
+SWAP_METHODS = ["DF", "FaceSwap", "FSh"]  # face replacement; F2F and NT are re-enactment
 FOLDER = {v: k for k, v in catalog.FF_METHODS.items()}  # method code -> FF++ folder name
 CROP = 256
 DS = (4, 8, 16)
-EPS = 0.05           # P0-1 residual floor epsilon [가정]
+EPS = 0.05           # P0-1 residual floor epsilon [assumption]
 F_MIN_PIX = 1000     # far background F must have >= this many pixels, else fall back to full-frame background
 P0_ROOT = os.path.join(catalog.DERIVED_ROOT, "p0")
 PAIR_ROOT = os.path.join(P0_ROOT, "pairs")
