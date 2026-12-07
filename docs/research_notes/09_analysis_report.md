@@ -1,285 +1,287 @@
-# 09. Tier 1 통계 분석 보고서: 영역 prior 게이트(RP-Gate, C13)의 교차 데이터셋 일반화
+# 09. Tier 1 Statistical Analysis Report: Cross-Dataset Generalization of the Region-Prior Gate (RP-Gate, C13)
 
-- 작성: 2026-10-23 07:50 KST (statistical-analyst) · 계산 연구(모델 학습·벤치마크), 인간 참여자 없음
-- 근거: `06_design_amendment.md`(가설 §4.3, 1차 비교 §4.4, 분석 계획 §6.2), `07_protocol_amendment.md`(조건표 §3, 결정 §7·§8, 변경 이력 §6), `08_gate_fault_report.md`(고장·수정 §3–§6, AS8′ §10, HF 판별력 §10.1), `05_r0_report.md`(R0, A_val·mean19 정의)
-- 수치 출처: `results/summary/{per_run, condition_means, lomo, region_deltas, cam_concentration, budget_runs}.csv`, `stats_primary.csv`, `stats_secondary.csv`, `stats_lomo_{DF,F2F,FaceSwap,NT}.csv`, `results/metrics.csv`(AP·EER). 영역 차단 `ko:all`은 C13 세 시드 모두 반영됨(`logs/eval_regions.log` `[ko-all] done 07:43:44` 뒤 `collect_results.py` 재실행 결과)
-- 이 보고서에서 새로 계산한 것: (1) LOMO 4종 평균 이득의 계층 부트스트랩(H2a′ 판정용, 스크래치 스크립트, 저장소 파일 미변경, §4.2), (2) 그림 1(`scripts/fig_tier1.py` → `results/figures/fig1_cross_dataset.{png,pdf}`, `fig1_data.csv`). 그 밖의 통계는 이미 있던 CSV를 옮겼다
-- paper-writer 안내: 이 문서는 2쪽 국내학회 논문의 **유일한 결과 자료**다. 표 1 후보 = §3.1, 표 2 후보 = §4.1, 그림 1 = §6, 결과 문장 = §8
+*English translation of the original Korean document; numbers and section numbering are unchanged.*
 
-**한 줄 요약**: 제안 모델 C13은 기준 모델 C01보다 교차 데이터셋(Celeb-DF v2) frame AUC가 **+0.037(0.704 → 0.741), 95% CI [+0.009, +0.067], 부트스트랩 p = 0.007, Holm 보정 p = 0.028**로 높았고, 학습 분포(FF++) 성능은 그대로였다(비열등). 그러나 **영역을 나누는 방식(5영역 대 밴드 1채널·얼굴 1채널·균일 prior)끼리의 차이는 확인하지 못했다**. 기제 분석에서는 테스트 때 고주파(HF) 경로 전체를 꺼도 AUC가 0.005밖에 줄지 않았다. 게이트가 사실상 닫힌 변형(C13IB)도 같은 성능을 냈다. 따라서 이득은 "영역 prior가 고른 고주파 증거" 때문이라기보다 2-스트림·보조 손실 구성 전체가 RGB 표현을 바꾼 결과로 보는 편이 데이터와 맞는다.
+- Prepared: 2026-10-23 07:50 KST (statistical-analyst) · computational study (model training and benchmarking); no human participants
+- Basis: `06_design_amendment.md` (hypotheses §4.3, primary comparisons §4.4, analysis plan §6.2), `07_protocol_amendment.md` (condition table §3, decisions §7·§8, change log §6), `08_gate_fault_report.md` (fault and fix §3–§6, AS8′ §10, HF discriminability §10.1), `05_r0_report.md` (R0; definitions of A_val and mean19)
+- Sources of numbers: `results/summary/{per_run, condition_means, lomo, region_deltas, cam_concentration, budget_runs}.csv`, `stats_primary.csv`, `stats_secondary.csv`, `stats_lomo_{DF,F2F,FaceSwap,NT}.csv`, `results/metrics.csv` (AP, EER). The region knockout `ko:all` includes all three seeds of C13 (result of re-running `collect_results.py` after `[ko-all] done 07:43:44` in `logs/eval_regions.log`)
+- Newly computed in this report: (1) hierarchical bootstrap of the mean gain over the four LOMO runs (for the H2a′ decision; scratch script, no repository files changed; §4.2), (2) Figure 1 (`scripts/fig_tier1.py` → `results/figures/fig1_cross_dataset.{png,pdf}`, `fig1_data.csv`). All other statistics were transferred from existing CSV files
+- Note for paper-writer: this document is the **only results source** for the 2-page domestic conference paper. Table 1 candidate = §3.1, Table 2 candidate = §4.1, Figure 1 = §6, results sentences = §8
+
+**One-line summary**: Relative to the RGB baseline (C01), RP-Gate (C13) raised cross-dataset (Celeb-DF v2) frame AUC by **+0.037 (0.704 → 0.741), 95% CI [+0.009, +0.067], bootstrap p = 0.007, Holm-adjusted p = 0.028**, and in-distribution (FF++) performance was unchanged (non-inferior). However, **we could not detect any difference among ways of partitioning the face (five regions vs. a one-channel band, a one-channel face, or a uniform prior)**. In the mechanism analysis, switching off the entire high-frequency (HF) path at test time reduced AUC by only 0.005. A variant whose gate is effectively closed (C13IB) performed the same. The data are therefore more consistent with the gain arising because the full two-stream plus auxiliary-loss configuration changed the RGB representation, rather than from "HF evidence selected by the region prior."
 
 ---
 
-## 0. 용어·조건 코드 사전
+## 0. Glossary of Terms and Condition Codes
 
-### 0.1 지표·평가셋·분석 용어
+### 0.1 Metrics, evaluation sets and analysis terms
 
-| 약어·용어 | 풀어쓰기 | 평이한 설명 |
+| Abbreviation / term | Full form | Plain explanation |
 |---|---|---|
-| AUC | Area Under the ROC Curve | 진짜와 가짜를 얼마나 잘 가르는지 나타내는 점수. 0.5면 동전 던지기, 1이면 완벽 |
-| frame AUC / video AUC | 프레임 단위 / 영상 단위 AUC | 프레임마다 채점 / 한 영상의 프레임 점수를 평균해 영상마다 채점 |
-| AP, EER | Average Precision, Equal Error Rate | 정밀도-재현율 곡선 아래 면적 / 오탐률과 미탐률이 같아지는 지점의 오류율(낮을수록 좋음) |
-| A_val (1차 지표) | validation-selected AUC | 학습 중 19번 저장한 모델 중 **FF++ 검증셋 점수가 가장 높은 시점**의 모델로 잰 테스트 AUC. 테스트셋을 보지 않고 고르므로 정직한 값 |
-| mean19 (보조 지표) | 19-point mean AUC | 19개 저장 시점 각각의 테스트 AUC 평균. 어느 시점을 고르느냐에 따른 운을 줄인 궤적 요약 |
-| FF++ (FFc23-test) | FaceForensics++ c23 테스트 | 학습과 같은 출처의 테스트셋(진짜 + 조작 4종). "학습 분포 안" 성능 |
-| DF·F2F·FaceSwap·NT | Deepfakes, Face2Face, FaceSwap, NeuralTextures | FF++의 학습용 조작 4종. 앞의 두 개(DF·FaceSwap)는 얼굴 교체, 뒤의 두 개(F2F·NT)는 표정 재연 |
-| FSh (FSh-test) | FaceShifter | FF++의 다섯째 조작. **학습에 쓰지 않아** "처음 보는 조작" 평가에 쓴다 |
-| CDF-v2 (CDFv2-test) | Celeb-DF v2 | 다른 출처의 딥페이크 데이터셋. **교차 데이터셋** 평가(1차 평가셋) |
-| LOMO | Leave-One-Manipulation-Out | 조작 하나를 학습에서 빼고 그 조작으로 평가하는 실험 |
-| Δ (델타) | 차이 | 비교 대상 A − B의 AUC 차. 양수면 A가 높음. 0.01 = 1 pt |
-| CI | Confidence Interval | 95% 신뢰구간. 0을 포함하지 않으면 차이가 있다고 본다 |
-| p (부트스트랩 p) | bootstrap p-value | 재표집 2,000회 중 Δ의 부호가 뒤집힌 비율 × 2(양측). 최솟값 1/2000 = 0.0005이므로 0.0005는 "p < 0.001"로 읽는다 |
-| Holm | Holm-Bonferroni 보정 | 1차 비교 4개(P1–P4′)를 함께 검정할 때 우연한 유의를 막는 보정 |
-| 계층 부트스트랩 | hierarchical bootstrap | 시드(학습 반복)를 다시 뽑고, 그 안에서 테스트 영상을 다시 뽑아 Δ의 분포를 만드는 방법. 같은 영상·같은 시드 번호끼리 짝지음 |
-| SD | Standard Deviation | 3개 시드 간 표준편차 |
-| HF | High-Frequency | 고주파. 사진의 미세한 질감·잡음 성분. 딥페이크 합성 흔적이 남기 쉽다고 알려진 부분 |
-| RGB 스트림 / HF 스트림 | – | 일반 컬러 영상을 보는 EfficientNet-B4 / 고주파 필터(SRM) 출력을 보는 작은 합성곱 분기 |
-| prior (영역 prior) | 사전 지도 | 학습 없이 정해 주는 "얼굴 어디를 볼지" 지도. 여기서는 평균 얼굴 위에 그린 5개 영역(경계 밴드·눈·코·입·피부) |
-| 게이트 G_k | gate | 영역 k의 HF 특징만 통과시키는 곱셈 마스크. C13은 G_k = P̃_k(영역 지도 그대로) |
-| MIL 손실 | Multiple Instance Learning loss | "가짜 얼굴이면 어느 한 영역이라도 가짜 증거가 있어야 한다"는 형태의 보조 손실 |
-| 영역 차단(knockout, ko) | – | 테스트 때 영역 k의 게이트를 0으로 꺼서 AUC가 얼마나 줄어드는지 봄. 크게 줄수록 모델이 그 영역의 HF 정보에 의존 |
-| ko:all | 전체 HF 차단 | 모든 영역 게이트를 꺼서 HF 경로 전체를 없앴을 때의 ΔAUC |
-| prior 교체(swap) B-R / B-U | – | 테스트 때 prior를 다른 영상의 것(B-R) / 모든 위치 같은 값(B-U)으로 바꿔 넣었을 때의 ΔAUC |
-| 영역 가림(occlusion, blur) | – | RGB 입력에서 영역 k를 흐리게 지웠을 때의 ΔAUC. 모델이 그 영역의 **화면 내용**에 얼마나 의존하는지 |
-| CAM 집중비 | Grad-CAM concentration | 판정 근거 열지도(Grad-CAM)가 영역 k에 몰린 비율 ÷ 영역 k의 면적 비율. 1이면 선호 없음 |
-| GPU-h | GPU-hour | GPU 1장을 1시간 쓴 양 |
+| AUC | Area Under the ROC Curve | Score for how well real and fake are separated. 0.5 is a coin flip; 1 is perfect |
+| frame AUC / video AUC | Frame-level / video-level AUC | Scored per frame / scored per video by averaging the frame scores of a video |
+| AP, EER | Average Precision, Equal Error Rate | Area under the precision-recall curve / error rate at the point where false-positive and false-negative rates are equal (lower is better) |
+| A_val (primary metric) | validation-selected AUC | Test AUC of the checkpoint, among the 19 saved during training, with the **highest FF++ validation score**. Selected without looking at the test set, so it is an honest value (validation selection) |
+| mean19 (secondary metric) | 19-point mean AUC | Mean of the test AUCs at each of the 19 saved checkpoints. A trajectory summary that reduces the luck of which checkpoint is chosen |
+| FF++ (FFc23-test) | FaceForensics++ c23 test | Test set from the same source as training (real + 4 manipulations). "In-distribution" performance |
+| DF·F2F·FaceSwap·NT | Deepfakes, Face2Face, FaceSwap, NeuralTextures | The four FF++ manipulations used for training. DF and FaceSwap are face swaps; F2F and NT are facial reenactment |
+| FSh (FSh-test) | FaceShifter | The fifth FF++ manipulation. **Not used in training**, so it serves as an "unseen manipulation" evaluation |
+| CDF-v2 (CDFv2-test) | Celeb-DF v2 | Deepfake dataset from a different source. **Cross-dataset** evaluation (primary evaluation set) |
+| LOMO | Leave-One-Manipulation-Out | Experiment in which one manipulation is removed from training and used for evaluation |
+| Δ (delta) | Difference | AUC difference A − B of the compared conditions. Positive means A is higher. 0.01 = 1 pt |
+| CI | Confidence Interval | 95% confidence interval. If it excludes 0, we treat the difference as present |
+| p (bootstrap p) | bootstrap p-value | Fraction of the 2,000 resamples in which the sign of Δ flips, × 2 (two-sided). The minimum is 1/2000 = 0.0005, so 0.0005 is read as "p < 0.001" |
+| Holm | Holm-Bonferroni adjustment | Adjustment that guards against chance significance when the four primary comparisons (P1–P4′) are tested together |
+| Hierarchical bootstrap | hierarchical bootstrap | Builds the distribution of Δ by resampling seeds (training repetitions) and, within them, test videos. Pairs by identical video and identical seed number |
+| SD | Standard Deviation | Standard deviation across the 3 seeds |
+| HF | High-Frequency | Fine texture and noise components of an image. Known as the place where deepfake synthesis traces tend to remain |
+| RGB stream / HF stream | – | EfficientNet-B4 on the ordinary color image / small convolutional branch on the output of high-pass (SRM) filters |
+| prior (region prior) | Prior map | A "where to look on the face" map fixed without learning. Here, five regions drawn on a mean face (boundary band, eyes, nose, mouth, skin) |
+| Gate G_k | gate | Multiplicative mask that passes only the HF features of region k. In C13, G_k = P̃_k (the region map itself) |
+| MIL loss | Multiple-instance learning loss | Auxiliary loss of the form "if the face is fake, at least one region must carry fake evidence" |
+| Region knockout (ko) | – | At test time, set the gate of region k to 0 and measure the AUC drop. The larger the drop, the more the model relies on that region's HF information |
+| ko:all | Full HF knockout | ΔAUC when all region gates are switched off, removing the entire HF path |
+| Prior swap B-R / B-U | – | ΔAUC when, at test time, the prior is replaced by that of another video (B-R) / by a map with the same value at every location (B-U) |
+| Region occlusion (blur) | – | ΔAUC when region k is blurred out in the RGB input. Measures how much the model relies on the **image content** of that region |
+| CAM concentration ratio | Grad-CAM concentration | Fraction of the decision heat map (Grad-CAM) falling in region k ÷ area fraction of region k. 1 means no preference |
+| GPU-h | GPU-hour | One GPU used for one hour |
 | pt | percentage point | AUC 0.01 = 1 pt |
 
-### 0.2 조건 코드 (모두 EfficientNet-B4, FF++ c23 학습, 3시드)
+### 0.2 Condition codes (all EfficientNet-B4, trained on FF++ c23, 3 seeds)
 
-| 코드 | 평이한 설명 | HF 스트림 | 영역 prior | 비교 역할 |
+| Code | Plain explanation | HF stream | Region prior | Role in comparisons |
 |---|---|---|---|---|
-| C01 | **기준 모델**: EfficientNet-B4 단독(RGB만). R0 기준 재현 실행 재사용 | 없음 | 없음 | 모든 비교의 기준 |
-| C02 | 기준 + HF 스트림(게이트·보조 손실 없음) | 있음 | 없음 | HF 분기만 더한 효과 |
-| C05 | ADDNet식: 얼굴·눈·코·입 지도를 RGB 특징에 곱함(선행 기법 재현) | 없음 | 프레임별 기관 지도 | 가장 가까운 선행 기법 |
-| **C13** | **제안 RP-Gate**: 5영역 prior 게이트 + 영역별 HF 투영 + 영역 MIL 손실(RGB·HF 양쪽) | 있음 | 5영역(평균 얼굴 템플릿) | 제안 모델 |
-| C13L | C13과 같되 영역을 프레임마다 랜드마크로 보정 | 있음 | 5영역(프레임별) | 프레임별 보정의 가치 |
-| C13IB | C13과 같되 게이트에 "확신 없는 곳만 통과"((1−c)·P̃_k)를 곱함(원 설계 06의 게이트) | 있음 | 5영역 | 신뢰도 게이트의 역할(08에서 닫힘이 확인된 형태) |
-| C14 | 경계 밴드 1채널만 | 있음 | 밴드 1장 | P2: 눈·코·입을 더하는 효과 |
-| C16 | 얼굴 전체 1채널 | 있음 | 얼굴 1장 | P3: 영역으로 나누는 효과 |
-| C23 | 균일 prior(위치 정보 없음, 모든 곳 같은 값) | 있음 | 균일 | P4′: 영역 배치가 필요한가 |
-| C17 | C13에서 영역 MIL 손실만 뺌 | 있음 | 5영역 | 영역 손실의 기여 |
-| C19 | C13 + 조작 마스크로 영역 라벨 감독 | 있음 | 5영역 | 마스크 감독의 추가 이득 |
-| C13IBlate | 고장 첫 실행(구 C13, 1시드). **표·검정에서 제외**, 기록용 | – | – | 08 고장 증거 |
+| C01 | **RGB baseline**: EfficientNet-B4 alone (RGB only). Reuses the R0 baseline reproduction runs | No | No | Reference for all comparisons |
+| C02 | Plain fusion: baseline + HF stream (no gate, no auxiliary loss) | Yes | No | Effect of adding only the HF branch |
+| C05 | Organ attention, ADDNet-style: face, eye, nose and mouth maps multiplied into RGB features (reproduction of prior method) | No | Per-frame organ maps | Closest prior method |
+| **C13** | **RP-Gate**: 5-region prior gate + per-region HF projection + region MIL loss (on both RGB and HF) | Yes | 5 regions (mean-face template) | Detector under study |
+| C13L | Per-frame landmarks: as C13, but regions adjusted per frame with landmarks | Yes | 5 regions (per frame) | Value of per-frame adjustment |
+| C13IB | Confidence gate: as C13, but the gate is multiplied by "pass only where unconfident" ((1−c)·P̃_k) (the gate of the original design 06) | Yes | 5 regions | Role of the confidence gate (the form found closed in 08) |
+| C14 | Boundary-only: one channel, boundary band only | Yes | One band map | P2: effect of adding eyes, nose and mouth |
+| C16 | Whole-face mask: one channel for the whole face | Yes | One face map | P3: effect of splitting into regions |
+| C23 | Uniform map: uniform prior (no location information, same value everywhere) | Yes | Uniform | P4′: is the region layout needed? |
+| C17 | Without region MIL: C13 with only the region MIL loss removed | Yes | 5 regions | Contribution of the region loss |
+| C19 | Mask-label supervision: C13 + region labels supervised by manipulation masks | Yes | 5 regions | Additional gain from mask supervision |
+| C13IBlate | First faulty run (old C13, 1 seed). **Excluded from tables and tests**; kept for the record | – | – | Evidence of the 08 fault |
 
 ---
 
-## 1. 실험 개요
+## 1. Experimental Overview
 
-| 항목 | 내용 |
+| Item | Details |
 |---|---|
-| 과제 | 얼굴 조작 딥페이크 프레임 판별(이진 분류) |
-| 백본·레시피 | EfficientNet-B4(ImageNet 사전학습), DeepfakeBench(DFB) 레시피: 256² 정렬 얼굴 크롭, Adam lr 2×10⁻⁴, 배치 32, 10 epoch, 19개 평가 시점 |
-| 학습 데이터 | FF++ c23 학습 분할(진짜 + DF·F2F·FaceSwap·NT), 3,600영상(원본 720 + 조작 4종 × 720; 학습 로그의 1,440은 조작 영상이 공유하는 고유 video_id 수)·115,086프레임(영상당 32프레임 표본) |
-| 평가셋 | FF++ c23 test(700영상), FSh test(진짜 140 + FSh 140영상, 미학습 조작), CDF-v2 test(518영상, 교차 데이터셋) |
-| 1차 지표 | **CDF-v2 frame AUC(A_val)**, 3시드. 1차 비교 P1–P4′는 이 지표에서 Holm 보정 |
-| 보조 지표 | FSh·FF++ AUC, video AUC, mean19, AP·EER(§3.2) |
-| 통계 | 계층 부트스트랩(시드 → 영상, 시드·영상 짝지음, 2,000회), 백분위 95% CI, 양측 부트스트랩 p(`scripts/stats_tier1.py`) |
-| 실행 수 | S1′ 10조건 × 3시드 = 30회 + LOMO {C01, C13} × 4조작 × 3시드 = 24회 = **새 학습 54회**(C01 3회는 R0 재사용) |
-| 예산 | 새 54회 **58.0 GPU-h**(S1′ 38.1 + LOMO 19.9), 1회 0.42–1.71 GPU-h. 재사용 C01 3.9 h, 고장 실행 C13IBlate 1.1 h 포함 수집 합계 63.0 GPU-h. OOM 0, 재개 1회(C16 s1, 호스트 메모리 부족 후 마지막 체크포인트에서 재개) |
-| 하드웨어 | 공유 RTX 5090에서 약 5 GiB 예약(타 사용자 경합으로 250–430 img/s) |
+| Task | Frame-level detection of face-manipulation deepfakes (binary classification) |
+| Backbone and recipe | EfficientNet-B4 (ImageNet pretrained), DeepfakeBench (DFB) recipe: 256² aligned face crops, Adam lr 2×10⁻⁴, batch 32, 10 epochs, 19 evaluation checkpoints |
+| Training data | FF++ c23 training split (real + DF·F2F·FaceSwap·NT), 3,600 videos (720 originals + 4 manipulations × 720; the 1,440 in the training log is the number of unique video_ids shared by the manipulated videos), 115,086 frames (32 frames sampled per video) |
+| Evaluation sets | FF++ c23 test (700 videos), FSh test (140 real + 140 FSh videos, unseen manipulation), CDF-v2 test (518 videos, cross-dataset) |
+| Primary metric | **CDF-v2 frame AUC (A_val)**, 3 seeds. Primary comparisons P1–P4′ are Holm-adjusted on this metric |
+| Secondary metrics | FSh and FF++ AUC, video AUC, mean19, AP and EER (§3.2) |
+| Statistics | Hierarchical bootstrap (seed → video, paired by seed and video, 2,000 resamples), percentile 95% CI, two-sided bootstrap p (`scripts/stats_tier1.py`) |
+| Number of runs | S1′ 10 conditions × 3 seeds = 30 runs + LOMO {C01, C13} × 4 manipulations × 3 seeds = 24 runs = **54 new training runs** (the 3 C01 runs reuse R0) |
+| Budget | 54 new runs: **58.0 GPU-h** (S1′ 38.1 + LOMO 19.9), 0.42–1.71 GPU-h per run. Total collected 63.0 GPU-h including reused C01 3.9 h and the faulty run C13IBlate 1.1 h. 0 OOM; 1 resume (C16 s1, resumed from the last checkpoint after host memory exhaustion) |
+| Hardware | About 5 GiB reserved on a shared RTX 5090 (250–430 img/s due to contention with other users) |
 
-**수정 이력 요약(조건 정의·가설·판정 규칙은 바뀌지 않았다)**
+**Summary of revisions (condition definitions, hypotheses and decision rules were not changed)**
 
-1. **08 기제 수정(2026-10-18, 사용자 결정, 결과를 보기 전)**: 첫 C13 실행에서 (1−c) 게이트가 닫히고(평균 G 0.002) Adam의 L2 감쇠로 HF 가중치가 0이 되어 HF 경로가 꺼진 것을 발견했다. 그래서 세 가지를 고쳤다. (i) 게이트를 G_k = P̃_k로 바꿈, (ii) 융합 꼬리가 HF 항만 보게 함(hf_only), (iii) 보조 모듈의 weight decay를 0으로 둠. 고장 실행은 C13IBlate로 보존하고 원 게이트는 ablation C13IB(3시드)로 유지했다. 기제를 켜기 위한 구성 수정이며 사후 수정으로 기록되어 있다(07 §6·§8).
-2. **C19 장치 오류 수정(2026-10-21)**: 마스크 라벨 텐서가 CPU에 남아 C19가 첫 반복에서 멈췄다. 텐서를 GPU로 옮기는 코드 수정(커밋 84d73c9)만 했고 손실·조건 정의는 바뀌지 않았다.
-3. **AS8′ 고장 점검**: 수정된 C13 세 시드 모두 게이트 평균 G 0.074, φ_k 가중치 0.070–0.071, 꼬리 가중치 0.034–0.035로 기제가 살아 있다(`per_run.csv`). 반면 C13IB는 G 0.001–0.003으로 게이트가 거의 닫혀 있다.
+1. **08 mechanism fix (2026-10-18, user decision, before seeing results)**: In the first C13 run, we found that the (1−c) gate closed (mean G 0.002) and that Adam's L2 decay drove the HF weights to 0, switching off the HF path. We therefore fixed three things: (i) changed the gate to G_k = P̃_k, (ii) made the fusion tail see only the HF term (hf_only), (iii) set weight decay of the auxiliary modules to 0. The faulty run is preserved as C13IBlate, and the original gate is kept as the ablation C13IB (3 seeds). This is a configuration fix to switch the mechanism on, and it is recorded as a post hoc change (07 §6·§8).
+2. **C19 device error fix (2026-10-21)**: The mask-label tensor stayed on the CPU, so C19 stopped at the first iteration. Only the code moving the tensor to the GPU was changed (commit 84d73c9); the loss and condition definitions were not changed.
+3. **AS8′ fault check**: In all three seeds of the fixed C13, the mechanism is alive, with mean gate G 0.074, φ_k weights 0.070–0.071 and tail weights 0.034–0.035 (`per_run.csv`). In contrast, C13IB has G 0.001–0.003; its gate is almost closed.
 
 ---
 
-## 2. 사전 등록 가설 판정표
+## 2. Decision Table for Pre-Registered Hypotheses
 
-### 2.1 판정 요약 (지표 = frame AUC A_val, Δ = A − B, CI = 계층 부트스트랩 95%)
+### 2.1 Decision summary (metric = frame AUC A_val, Δ = A − B, CI = hierarchical bootstrap 95%)
 
-| 가설(06 §4.3) | 평이한 내용 | 비교 | 평가셋 | Δ [95% CI] | p (Holm) | 판정 |
+| Hypothesis (06 §4.3) | Plain content | Comparison | Evaluation set | Δ [95% CI] | p (Holm) | Decision |
 |---|---|---|---|---|---|---|
-| **H2b′** (교차 데이터셋 향상) | 제안 모델이 다른 데이터셋에서 기준보다 잘 맞힌다(CI 하한 > 0) | **P1** C13 − C01 | CDF-v2 | **+0.037 [+0.009, +0.067]** | 0.007 (**0.028**) | **지지** |
-| H1′ (학습 분포 비열등) | FF++에서 기준보다 0.5 pt 넘게 떨어지지 않는다 | P1 C13 − C01 | FF++ | +0.001 [−0.004, +0.005] | 0.549 | **지지**(CI 하한 −0.4 pt > −0.5 pt) |
-| H2a′ (교차 조작 향상), FSh 부분 | 미학습 조작 FSh에서 이득 > 0 | P1 C13 − C01 | FSh | +0.043 [+0.008, +0.081] | 0.012 (보정 대상 아님) | 지지 |
-| H2a′, LOMO 평균 | 조작 하나를 뺀 4개 실험의 평균 이득 > 0 | L-평균 C13 − C01 | 빠진 조작 | +0.015 [−0.007, +0.038] | 0.191 | **차이 확인 못함** |
-| H2a′, NT 예측 | NT를 뺐을 때 +2 pt 이상 | L-NT | FF++:NT | +0.001 [−0.035, +0.039] | 0.938 | **기각**(점추정 0.1 pt) |
-| P2 (사용자 지시 핵심) | 눈·코·입 영역이 경계 밴드에 더해 기여한다 | C13 − C14 | CDF-v2 | +0.011 [−0.022, +0.058] | 0.575 (0.898) | **차이 확인 못함** |
-| P3 | 영역을 나누는 것이 얼굴 1채널보다 낫다 | C13 − C16 | CDF-v2 | −0.018 [−0.044, +0.009] | 0.201 (0.603) | **차이 확인 못함**(점추정은 반대 방향) |
-| P4′ | 영역 배치가 균일 prior보다 낫다 | C13 − C23 | CDF-v2 | −0.012 [−0.045, +0.017] | 0.449 (0.898) | **차이 확인 못함**(점추정은 반대 방향) |
-| H4a′ (CAM) | 조작별 주 영역의 CAM 집중비가 C13 > C01 | 기술 통계 | FF++ 조작별 | 8칸 중 3칸만 C13이 높고 차이 ≤ 0.1(§5.4) | 검정 안 함 | **지지되지 않음** |
-| H4b′ (영역 인과) | 주 영역 게이트를 끄면 AUC가 크게 떨어진다. 다른 영상 prior로 바꾸면 떨어진다 | C13 영역 차단·교체 | FF++, CDF-v2 | 차단 ΔAUC FF++ ≤ 0.0001, CDF-v2 ≥ −0.004. B-R 교체 +0.0001 | – | **기각**(영역 의존이 측정 잡음 수준) |
-| H4c′ (용량-반응) | 영역 차단 ΔAUC와 파일럿 잔차비의 순위 상관 > 0 | – | FF++ 조작 × 영역 | 차단 ΔAUC가 전 칸 \|Δ\| ≤ 0.0002 | – | **검정 불가**(신호 없음) |
-| H2c′, H3a′–H3c′ | DF40 계열, 압축·후처리·크롭 강건성 | – | – | Tier 1 범위 밖 | – | 미실시 |
+| **H2b′** (cross-dataset improvement) | The detector under study outperforms the baseline on another dataset (CI lower bound > 0) | **P1** C13 − C01 | CDF-v2 | **+0.037 [+0.009, +0.067]** | 0.007 (**0.028**) | **Supported** |
+| H1′ (in-distribution non-inferiority) | Does not fall more than 0.5 pt below the baseline on FF++ | P1 C13 − C01 | FF++ | +0.001 [−0.004, +0.005] | 0.549 | **Supported** (CI lower bound −0.4 pt > −0.5 pt) |
+| H2a′ (cross-manipulation improvement), FSh part | Gain > 0 on the unseen manipulation FSh | P1 C13 − C01 | FSh | +0.043 [+0.008, +0.081] | 0.012 (not adjusted) | Supported |
+| H2a′, LOMO mean | Mean gain over the four leave-one-out experiments > 0 | L-mean C13 − C01 | Held-out manipulation | +0.015 [−0.007, +0.038] | 0.191 | **No difference detected** |
+| H2a′, NT prediction | +2 pt or more when NT is held out | L-NT | FF++:NT | +0.001 [−0.035, +0.039] | 0.938 | **Rejected** (point estimate 0.1 pt) |
+| P2 (core question of the study) | Eye, nose and mouth regions contribute beyond the boundary band | C13 − C14 | CDF-v2 | +0.011 [−0.022, +0.058] | 0.575 (0.898) | **No difference detected** |
+| P3 | Splitting into regions beats a one-channel face | C13 − C16 | CDF-v2 | −0.018 [−0.044, +0.009] | 0.201 (0.603) | **No difference detected** (point estimate in the opposite direction) |
+| P4′ | The region layout beats a uniform prior | C13 − C23 | CDF-v2 | −0.012 [−0.045, +0.017] | 0.449 (0.898) | **No difference detected** (point estimate in the opposite direction) |
+| H4a′ (CAM) | CAM concentration ratio on each manipulation's main region is C13 > C01 | Descriptive statistics | FF++ per manipulation | C13 higher in only 3 of 8 cells, difference ≤ 0.1 (§5.4) | Not tested | **Not supported** |
+| H4b′ (regional causality) | Switching off the main-region gate lowers AUC substantially; swapping in another video's prior lowers it | C13 region knockout and swap | FF++, CDF-v2 | Knockout ΔAUC FF++ ≤ 0.0001, CDF-v2 ≥ −0.004. B-R swap +0.0001 | – | **Rejected** (region dependence at measurement-noise level) |
+| H4c′ (dose-response) | Rank correlation between region-knockout ΔAUC and pilot residual ratio > 0 | – | FF++ manipulation × region | Knockout ΔAUC \|Δ\| ≤ 0.0002 in every cell | – | **Not testable** (no signal) |
+| H2c′, H3a′–H3c′ | DF40 family; robustness to compression, post-processing and cropping | – | – | Outside Tier 1 scope | – | Not run |
 
-**사용자 표기와의 대응**: 과제 지시의 "H1(HF 영역 게이트가 RGB 기준보다 교차 데이터셋 일반화 향상)"은 06의 **H2b′ = 1차 비교 P1**이다. 06의 H1′은 FF++ 비열등이다. "H2 계열(영역 구성의 특이적 효과)"은 **P2–P4′**에 해당한다.
+**Mapping to the task's notation**: "H1 (the HF region gate improves cross-dataset generalization over the RGB baseline)" in the task instructions is **H2b′ = primary comparison P1** in 06. H1′ in 06 is FF++ non-inferiority. "The H2 family (specific effect of the region configuration)" corresponds to **P2–P4′**.
 
-**판정 해석**
-- **P1만 Holm 보정 뒤에도 유의하다.** 제안 모델 C13은 기준보다 교차 데이터셋에서 3.7 pt 높고, 학습 분포 성능은 잃지 않는다. 이 결과는 video AUC(+0.044 [+0.009, +0.082], p 0.014), FSh frame(+0.043, p 0.012), mean19(CDF-v2 0.751 대 0.731, FSh 0.663 대 0.627)에서도 같은 방향이다.
-- **영역 구성 비교 P2–P4′는 모두 유의하지 않다.** 사전 등록 검정력(06 §4.4: 시드 SD 1.6 pt, MDE 약 3 pt)으로는 1–2 pt 차이를 가려낼 수 없다. 다만 P3·P4′의 점추정은 오히려 비교 대상(얼굴 1채널 C16 0.759, 균일 C23 0.754)이 C13(0.741)보다 높다. 따라서 "영역을 5개로 나누는 것이 이득"이라는 주장은 **이 데이터로 할 수 없다**. CI 상한을 보면 C13의 숨은 이득이 있더라도 P3 +0.9 pt, P4′ +1.7 pt 이하다.
-- 06 §4.4는 "CI가 0을 걸치면 두 조건만 5시드로 늘린다(Tier 2)"를 정해 두었다. 이 규칙의 적용 여부는 오케스트레이터·사용자 결정 사항이다. §5의 기제 결과(영역 차단 효과 ≤ 0.4 pt)를 보면 시드를 늘려도 P2–P4′에서 의미 있는 차이가 나올 가능성은 낮다.
+**Interpretation of the decisions**
+- **Only P1 remains significant after Holm adjustment.** RP-Gate (C13) is 3.7 pt higher than the baseline on the cross-dataset set and loses no in-distribution performance. The result points the same way in video AUC (+0.044 [+0.009, +0.082], p 0.014), FSh frame (+0.043, p 0.012) and mean19 (CDF-v2 0.751 vs. 0.731, FSh 0.663 vs. 0.627).
+- **None of the region-configuration comparisons P2–P4′ is significant.** With the pre-registered power (06 §4.4: seed SD 1.6 pt, MDE about 3 pt), differences of 1–2 pt cannot be resolved. However, for P3 and P4′ the point estimates of the comparators (one-channel face C16 0.759, uniform C23 0.754) are actually higher than C13 (0.741). Hence the claim "splitting into five regions is beneficial" **cannot be made with these data**. The CI upper bounds show that any hidden gain of C13 is at most +0.9 pt for P3 and +1.7 pt for P4′.
+- 06 §4.4 specifies: "If the CI straddles 0, extend only the two conditions to 5 seeds (Tier 2)." Whether to apply this rule is a decision for the orchestrator and the user. Given the mechanism results in §5 (region-knockout effects ≤ 0.4 pt), adding seeds is unlikely to produce a meaningful difference in P2–P4′.
 
-### 2.2 1차 비교 전체 (`stats_primary.csv`, 시드 3 대 3, 짝지음)
+### 2.2 All primary comparisons (`stats_primary.csv`, 3 vs. 3 seeds, paired)
 
-| 비교 | 평이한 질문 | 평가셋 | 수준 | A 평균 | B 평균 | Δ | 95% CI | p | Holm p |
+| Comparison | Plain question | Evaluation set | Level | Mean A | Mean B | Δ | 95% CI | p | Holm p |
 |---|---|---|---|---|---|---|---|---|---|
-| P1 C13−C01 | 제안이 기준보다 나은가 | CDF-v2 | frame | 0.741 | 0.704 | **+0.037** | [+0.009, +0.067] | 0.007 | **0.028** |
+| P1 C13−C01 | Does RP-Gate beat the baseline? | CDF-v2 | frame | 0.741 | 0.704 | **+0.037** | [+0.009, +0.067] | 0.007 | **0.028** |
 | | | CDF-v2 | video | 0.792 | 0.748 | +0.044 | [+0.009, +0.082] | 0.014 | |
 | | | FSh | frame | 0.651 | 0.609 | +0.043 | [+0.008, +0.081] | 0.012 | |
 | | | FSh | video | 0.653 | 0.614 | +0.039 | [−0.019, +0.098] | 0.195 | |
 | | | FF++ | frame | 0.983 | 0.982 | +0.001 | [−0.004, +0.005] | 0.549 | |
-| P2 C13−C14 | 눈·코·입 추가가 밴드보다 나은가 | CDF-v2 | frame | 0.741 | 0.730 | +0.011 | [−0.022, +0.058] | 0.575 | 0.898 |
+| P2 C13−C14 | Does adding eyes, nose and mouth beat the band? | CDF-v2 | frame | 0.741 | 0.730 | +0.011 | [−0.022, +0.058] | 0.575 | 0.898 |
 | | | FSh | frame | 0.651 | 0.657 | −0.005 | [−0.035, +0.023] | 0.704 | |
-| P3 C13−C16 | 영역 분할이 얼굴 1채널보다 나은가 | CDF-v2 | frame | 0.741 | 0.759 | −0.018 | [−0.044, +0.009] | 0.201 | 0.603 |
+| P3 C13−C16 | Does region splitting beat a one-channel face? | CDF-v2 | frame | 0.741 | 0.759 | −0.018 | [−0.044, +0.009] | 0.201 | 0.603 |
 | | | FSh | frame | 0.651 | 0.666 | −0.015 | [−0.043, +0.012] | 0.277 | |
-| P4′ C13−C23 | 영역 배치가 균일보다 나은가 | CDF-v2 | frame | 0.741 | 0.754 | −0.012 | [−0.045, +0.017] | 0.449 | 0.898 |
+| P4′ C13−C23 | Does the region layout beat uniform? | CDF-v2 | frame | 0.741 | 0.754 | −0.012 | [−0.045, +0.017] | 0.449 | 0.898 |
 | | | FSh | frame | 0.651 | 0.675 | −0.024 | [−0.060, +0.001] | 0.067 | |
 | | | FSh | video | 0.653 | 0.696 | −0.042 | [−0.095, −0.003] | 0.033 | |
 
-P4′ FSh video에서는 균일 prior(C23)가 오히려 4.2 pt 높았다(p 0.033). 1차 지표가 아니고 보정 대상도 아닌 여러 보조 비교 중 하나이므로 탐색적 관찰로만 적는다. 그래도 "영역 배치가 이득"과는 **반대 방향**이라는 점은 정직하게 보고한다.
+For P4′ FSh video, the uniform prior (C23) was in fact 4.2 pt higher (p 0.033). It is not the primary metric and is one of many unadjusted secondary comparisons, so we record it only as an exploratory observation. Nevertheless, we report honestly that it points in the **opposite direction** to "the region layout is beneficial."
 
-### 2.3 2차 비교 (`stats_secondary.csv`, 보정 없이 보고; CDF-v2 frame의 Holm 열은 참고용)
+### 2.3 Secondary comparisons (`stats_secondary.csv`, reported without adjustment; the Holm column for CDF-v2 frame is for reference only)
 
-| 비교 | 평이한 질문 | CDF-v2 frame Δ [CI], p | FSh frame Δ, p | FF++ frame Δ, p | 판정 |
+| Comparison | Plain question | CDF-v2 frame Δ [CI], p | FSh frame Δ, p | FF++ frame Δ, p | Decision |
 |---|---|---|---|---|---|
-| S1 C13−C13L | 템플릿 영역 대 프레임별 랜드마크 | +0.010 [−0.012, +0.030], 0.421 | −0.007, 0.482 | +0.001, 0.336 | 차이 확인 못함 |
-| S2 C13−C02 | 영역 게이트+보조 손실 대 게이트 없는 HF | +0.018 [−0.033, +0.067], 0.482 | +0.031, 0.074 | +0.004, 0.079 | 차이 확인 못함 |
-| S3 C13−C17 | 영역 MIL 손실의 기여 | +0.001 [−0.054, +0.046], 0.918 | −0.005, 0.799 | +0.001, 0.405 | 차이 확인 못함 |
-| S4 C13−C13IB | P 게이트 대 신뢰도 게이트 | −0.001 [−0.025, +0.021], 0.913 | −0.006, 0.585 | −0.000, 0.993 | 차이 확인 못함 |
-| **S5 C13−C05** | 제안 대 선행 기법 ADDNet식 | **+0.051 [+0.006, +0.093], 0.019** | **+0.109 [+0.070, +0.147], < 0.001** | **+0.009 [+0.004, +0.015], < 0.001** | C13이 높음(보정 전) |
-| S6 C19−C13 | 마스크 감독의 추가 이득 | −0.021 [−0.050, +0.013], 0.223 | +0.016, 0.294 | −0.001, 0.749 | 차이 확인 못함 |
-| X1 C02−C01 (탐색) | HF 분기만 더한 효과 | +0.019 [−0.008, +0.053], 0.243 | +0.012, 0.531 | −0.002, 0.228 | 차이 확인 못함 |
+| S1 C13−C13L | Template regions vs. per-frame landmarks | +0.010 [−0.012, +0.030], 0.421 | −0.007, 0.482 | +0.001, 0.336 | No difference detected |
+| S2 C13−C02 | Region gate + auxiliary loss vs. ungated HF | +0.018 [−0.033, +0.067], 0.482 | +0.031, 0.074 | +0.004, 0.079 | No difference detected |
+| S3 C13−C17 | Contribution of the region MIL loss | +0.001 [−0.054, +0.046], 0.918 | −0.005, 0.799 | +0.001, 0.405 | No difference detected |
+| S4 C13−C13IB | P gate vs. confidence gate | −0.001 [−0.025, +0.021], 0.913 | −0.006, 0.585 | −0.000, 0.993 | No difference detected |
+| **S5 C13−C05** | RP-Gate vs. prior method (ADDNet-style) | **+0.051 [+0.006, +0.093], 0.019** | **+0.109 [+0.070, +0.147], < 0.001** | **+0.009 [+0.004, +0.015], < 0.001** | C13 higher (unadjusted) |
+| S6 C19−C13 | Additional gain from mask supervision | −0.021 [−0.050, +0.013], 0.223 | +0.016, 0.294 | −0.001, 0.749 | No difference detected |
+| X1 C02−C01 (exploratory) | Effect of adding only the HF branch | +0.019 [−0.008, +0.053], 0.243 | +0.012, 0.531 | −0.002, 0.228 | No difference detected |
 
-S5에 대해: ADDNet식 C05는 기준 C01보다도 낮다(CDF-v2 0.690, FSh 0.542). "선행 기법보다 낫다"는 결과는 우리 재현 C05가 약했다는 사실과 함께 적어야 한다. C05는 원 논문 수치가 아니라 같은 레시피로 재현한 조건이다.
+On S5: the ADDNet-style C05 is lower than even the baseline C01 (CDF-v2 0.690, FSh 0.542). The result "better than the prior method" must be reported together with the fact that our reproduction C05 was weak. C05 is a condition reproduced with the same recipe, not the numbers of the original paper.
 
 ---
 
-## 3. 조건별 성능 (논문 표 1 후보)
+## 3. Performance by Condition (Paper Table 1 Candidate)
 
-### 3.1 표 1 후보: 학습 FF++ c23, 평가 프로토콜 A_val, 지표 AUC, 3시드 평균 ± SD
+### 3.1 Table 1 candidate: trained on FF++ c23, evaluation protocol A_val, metric AUC, mean ± SD over 3 seeds
 
-| 코드 | 평이한 설명 | FF++ frame | FSh frame | **CDF-v2 frame** | FSh video | CDF-v2 video | CDF-v2 mean19 |
+| Code | Plain explanation | FF++ frame | FSh frame | **CDF-v2 frame** | FSh video | CDF-v2 video | CDF-v2 mean19 |
 |---|---|---|---|---|---|---|---|
-| C01 | 기준(RGB만) | 0.982 ± 0.003 | 0.609 ± 0.012 | 0.704 ± 0.016 | 0.614 ± 0.026 | 0.748 ± 0.025 | 0.731 ± 0.011 |
-| C05 | ADDNet식 기관 지도 곱(RGB) | 0.974 ± 0.001 | 0.542 ± 0.028 | 0.690 ± 0.030 | 0.548 ± 0.033 | 0.746 ± 0.041 | 0.688 ± 0.008 |
-| C02 | + HF 스트림(게이트 없음) | 0.979 ± 0.002 | 0.620 ± 0.035 | 0.724 ± 0.046 | 0.638 ± 0.052 | 0.770 ± 0.056 | 0.723 ± 0.006 |
-| **C13** | **제안: 5영역 prior 게이트** | **0.983 ± 0.000** | **0.651 ± 0.019** | **0.741 ± 0.020** | **0.653 ± 0.040** | **0.792 ± 0.025** | **0.751 ± 0.006** |
-| C13L | C13 + 프레임별 랜드마크 영역 | 0.982 ± 0.001 | 0.659 ± 0.027 | 0.731 ± 0.011 | 0.670 ± 0.040 | 0.782 ± 0.013 | 0.746 ± 0.004 |
-| C13IB | C13 + 신뢰도 게이트(닫힘) | 0.983 ± 0.001 | 0.657 ± 0.018 | 0.742 ± 0.002 | 0.672 ± 0.023 | 0.798 ± 0.001 | 0.747 ± 0.006 |
-| C14 | 경계 밴드 1채널 | 0.981 ± 0.003 | 0.657 ± 0.038 | 0.730 ± 0.030 | 0.671 ± 0.047 | 0.777 ± 0.039 | 0.746 ± 0.010 |
-| C16 | 얼굴 1채널 | 0.983 ± 0.001 | 0.666 ± 0.035 | 0.759 ± 0.006 | 0.676 ± 0.048 | 0.813 ± 0.012 | 0.748 ± 0.007 |
-| C23 | 균일 prior(위치 정보 없음) | 0.984 ± 0.001 | 0.675 ± 0.010 | 0.754 ± 0.013 | 0.696 ± 0.022 | 0.809 ± 0.021 | 0.748 ± 0.008 |
-| C17 | C13 − 영역 MIL 손실 | 0.982 ± 0.001 | 0.657 ± 0.023 | 0.740 ± 0.035 | 0.671 ± 0.019 | 0.792 ± 0.038 | 0.740 ± 0.007 |
-| C19 | C13 + 마스크 감독 | 0.983 ± 0.002 | 0.667 ± 0.013 | 0.720 ± 0.012 | 0.691 ± 0.028 | 0.773 ± 0.015 | 0.736 ± 0.008 |
+| C01 | RGB baseline (RGB only) | 0.982 ± 0.003 | 0.609 ± 0.012 | 0.704 ± 0.016 | 0.614 ± 0.026 | 0.748 ± 0.025 | 0.731 ± 0.011 |
+| C05 | Organ attention, ADDNet-style organ-map multiplication (RGB) | 0.974 ± 0.001 | 0.542 ± 0.028 | 0.690 ± 0.030 | 0.548 ± 0.033 | 0.746 ± 0.041 | 0.688 ± 0.008 |
+| C02 | Plain fusion: + HF stream (no gate) | 0.979 ± 0.002 | 0.620 ± 0.035 | 0.724 ± 0.046 | 0.638 ± 0.052 | 0.770 ± 0.056 | 0.723 ± 0.006 |
+| **C13** | **RP-Gate: 5-region prior gate** | **0.983 ± 0.000** | **0.651 ± 0.019** | **0.741 ± 0.020** | **0.653 ± 0.040** | **0.792 ± 0.025** | **0.751 ± 0.006** |
+| C13L | C13 + per-frame landmark regions | 0.982 ± 0.001 | 0.659 ± 0.027 | 0.731 ± 0.011 | 0.670 ± 0.040 | 0.782 ± 0.013 | 0.746 ± 0.004 |
+| C13IB | C13 + confidence gate (closed) | 0.983 ± 0.001 | 0.657 ± 0.018 | 0.742 ± 0.002 | 0.672 ± 0.023 | 0.798 ± 0.001 | 0.747 ± 0.006 |
+| C14 | Boundary-only, one-channel band | 0.981 ± 0.003 | 0.657 ± 0.038 | 0.730 ± 0.030 | 0.671 ± 0.047 | 0.777 ± 0.039 | 0.746 ± 0.010 |
+| C16 | Whole-face mask, one channel | 0.983 ± 0.001 | 0.666 ± 0.035 | 0.759 ± 0.006 | 0.676 ± 0.048 | 0.813 ± 0.012 | 0.748 ± 0.007 |
+| C23 | Uniform map (no location information) | 0.984 ± 0.001 | 0.675 ± 0.010 | 0.754 ± 0.013 | 0.696 ± 0.022 | 0.809 ± 0.021 | 0.748 ± 0.008 |
+| C17 | C13 without region MIL loss | 0.982 ± 0.001 | 0.657 ± 0.023 | 0.740 ± 0.035 | 0.671 ± 0.019 | 0.792 ± 0.038 | 0.740 ± 0.007 |
+| C19 | C13 + mask-label supervision | 0.983 ± 0.002 | 0.667 ± 0.013 | 0.720 ± 0.012 | 0.691 ± 0.028 | 0.773 ± 0.015 | 0.736 ± 0.008 |
 
-- 2쪽 논문용 축약안: C01, C05, C02, **C13**, C14, C16, C23의 7행 × (FF++, FSh, CDF-v2 frame) 3열. 나머지(C13L, C13IB, C17, C19)는 "변형 4개는 모두 C13과 유의한 차이가 없음(p > 0.2; C19는 CDF-v2에서 −2.1 pt이지만 p 0.223)"이라는 한 문장으로 처리할 수 있다
-- 참고 기준치: DeepfakeBench가 보고한 EfficientNet-B4 CDF-v2 0.7487†은 테스트셋 최고 시점(A_oracle) 값이라 A_val과 직접 비교하면 안 된다(05 §2–§3). 같은 방식이면 우리 C01은 0.780이다
-- mean19의 C01 FSh는 시드 0의 oracle 로그가 없어 2시드 값 0.627이다
+- Condensed version for the 2-page paper: 7 rows (C01, C05, C02, **C13**, C14, C16, C23) × 3 columns (FF++, FSh, CDF-v2 frame). The rest (C13L, C13IB, C17, C19) can be covered in one sentence: "None of the four variants differs significantly from C13 (p > 0.2; C19 is −2.1 pt on CDF-v2 but p 0.223)"
+- Reference value: the EfficientNet-B4 CDF-v2 value of 0.7487† reported by DeepfakeBench is the best-on-test checkpoint value (A_oracle, oracle selection) and must not be compared directly with A_val (05 §2–§3). Measured the same way, our C01 is 0.780
+- The mean19 value of C01 on FSh is a 2-seed value, 0.627, because the oracle log for seed 0 is missing
 
-### 3.2 ACC 대신 AP·EER (C01 대 C13, frame, A_val, 3시드 평균 ± SD)
+### 3.2 AP and EER instead of ACC (C01 vs. C13, frame, A_val, mean ± SD over 3 seeds)
 
-| 평가셋 | C01 AP | C13 AP | C01 EER | C13 EER |
+| Evaluation set | C01 AP | C13 AP | C01 EER | C13 EER |
 |---|---|---|---|---|
 | FF++ | 0.996 ± 0.001 | 0.996 ± 0.000 | 0.062 ± 0.005 | 0.055 ± 0.000 |
 | FSh | 0.580 ± 0.015 | 0.620 ± 0.023 | 0.424 ± 0.009 | 0.392 ± 0.009 |
 | CDF-v2 | 0.808 ± 0.009 | 0.830 ± 0.015 | 0.355 ± 0.017 | 0.327 ± 0.016 |
 
-정확도(ACC)는 보고하지 않는다. FF++ 검증셋에서 정한 임계값이 CDF-v2로 옮겨 가지 않기 때문이다(05 §3: 균형 정확도 0.60 안팎). AP·EER도 AUC와 같은 방향(C13 우세)이지만 검정은 AUC에만 했다.
+We do not report accuracy (ACC), because the threshold set on the FF++ validation set does not transfer to CDF-v2 (05 §3: balanced accuracy around 0.60). AP and EER point the same way as AUC (C13 ahead), but tests were run only on AUC.
 
 ---
 
-## 4. LOMO: 조작 하나를 학습에서 뺐을 때 (논문 표 2 후보)
+## 4. LOMO: Holding One Manipulation Out of Training (Paper Table 2 Candidate)
 
-### 4.1 표 2 후보: 학습 = FF++ c23에서 조작 h를 뺀 3종, 지표 frame AUC(A_val), 3시드 평균 ± SD, Δ = C13 − C01 [95% CI], 부트스트랩 p
+### 4.1 Table 2 candidate: training = the 3 FF++ c23 manipulations remaining after removing manipulation h, metric frame AUC (A_val), mean ± SD over 3 seeds, Δ = C13 − C01 [95% CI], bootstrap p
 
-| 빠진 조작 h | 평이한 설명 | 빠진 조작 AUC C01 | C13 | Δ [CI], p | CDF-v2 C01 | C13 | Δ [CI], p | FSh C01 | C13 | Δ [CI], p |
+| Held-out manipulation h | Plain explanation | Held-out AUC C01 | C13 | Δ [CI], p | CDF-v2 C01 | C13 | Δ [CI], p | FSh C01 | C13 | Δ [CI], p |
 |---|---|---|---|---|---|---|---|---|---|---|
-| DF | 얼굴 교체(오토인코더) | 0.852 ± 0.016 | 0.866 ± 0.008 | +0.014 [−0.011, +0.041], 0.268 | 0.680 ± 0.018 | 0.686 ± 0.014 | +0.006, 0.486 | 0.625 ± 0.012 | 0.649 ± 0.027 | +0.023, 0.144 |
-| F2F | 표정 재연(그래픽스) | 0.728 ± 0.035 | 0.733 ± 0.018 | +0.005 [−0.042, +0.059], 0.873 | 0.730 ± 0.035 | 0.725 ± 0.013 | −0.005, 0.768 | 0.649 ± 0.018 | 0.697 ± 0.029 | **+0.048 [+0.010, +0.087], 0.013** |
-| FaceSwap | 얼굴 교체(그래픽스) | 0.537 ± 0.040 | 0.578 ± 0.030 | +0.041 [−0.015, +0.095], 0.160 | 0.693 ± 0.008 | 0.712 ± 0.047 | +0.019, 0.478 | 0.663 ± 0.031 | 0.701 ± 0.012 | +0.038, 0.115 |
-| NT | 표정 재연(신경망 텍스처) | 0.622 ± 0.020 | 0.623 ± 0.013 | +0.001 [−0.035, +0.039], 0.938 | 0.689 ± 0.006 | 0.753 ± 0.010 | **+0.064 [+0.038, +0.088], < 0.001** | 0.560 ± 0.049 | 0.614 ± 0.033 | +0.053, 0.211 |
-| **4종 평균** | – | 0.685 | 0.700 | **+0.015 [−0.007, +0.038], 0.191** | 0.698 | 0.719 | – | 0.624 | 0.665 | – |
+| DF | Face swap (autoencoder) | 0.852 ± 0.016 | 0.866 ± 0.008 | +0.014 [−0.011, +0.041], 0.268 | 0.680 ± 0.018 | 0.686 ± 0.014 | +0.006, 0.486 | 0.625 ± 0.012 | 0.649 ± 0.027 | +0.023, 0.144 |
+| F2F | Facial reenactment (graphics) | 0.728 ± 0.035 | 0.733 ± 0.018 | +0.005 [−0.042, +0.059], 0.873 | 0.730 ± 0.035 | 0.725 ± 0.013 | −0.005, 0.768 | 0.649 ± 0.018 | 0.697 ± 0.029 | **+0.048 [+0.010, +0.087], 0.013** |
+| FaceSwap | Face swap (graphics) | 0.537 ± 0.040 | 0.578 ± 0.030 | +0.041 [−0.015, +0.095], 0.160 | 0.693 ± 0.008 | 0.712 ± 0.047 | +0.019, 0.478 | 0.663 ± 0.031 | 0.701 ± 0.012 | +0.038, 0.115 |
+| NT | Facial reenactment (neural textures) | 0.622 ± 0.020 | 0.623 ± 0.013 | +0.001 [−0.035, +0.039], 0.938 | 0.689 ± 0.006 | 0.753 ± 0.010 | **+0.064 [+0.038, +0.088], < 0.001** | 0.560 ± 0.049 | 0.614 ± 0.033 | +0.053, 0.211 |
+| **Mean of 4** | – | 0.685 | 0.700 | **+0.015 [−0.007, +0.038], 0.191** | 0.698 | 0.719 | – | 0.624 | 0.665 | – |
 
-### 4.2 해석
-- **빠진 조작 자체를 맞히는 능력(H2a′의 핵심)은 C13과 C01 사이에 차이를 확인하지 못했다.** 4종 평균 +1.5 pt, CI가 0을 포함한다. 4종 평균 CI는 이 보고서에서 새로 계산했다. 방법은 같은 계층 부트스트랩이고, 영상은 네 세트 합집합에서 한 번에 재표집(진짜 영상 공유), 시드는 조작마다 짝지어 재표집했다. video 수준도 +0.018 [−0.010, +0.048], p 0.213이다.
-- 사전 등록 예측 "NT를 뺐을 때 +2 pt 이상"은 **+0.1 pt로 기각**된다. 입 영역을 F2F에서 배워 NT로 옮긴다는 가정은 지지되지 않았다.
-- 반면 NT를 뺀 모델의 **CDF-v2 AUC는 C13이 6.4 pt 높았다**(p < 0.001). F2F를 뺀 모델의 FSh도 4.8 pt 높았다(p 0.013). 이는 표 1의 P1 결과(교차 데이터셋 이득)와 같은 방향이다. 다만 LOMO 비교는 사전 등록상 빠진 조작 AUC가 1차이고 CDF-v2·FSh 열은 보조다. 비교 수(4 × 3세트)를 생각하면 개별 유의는 조심해서 읽어야 한다(Holm은 빠진 조작 세트에만 적용, 모두 > 0.16).
-- LOMO C13의 영역 차단 ΔAUC도 빠진 조작에서 \|Δ\| ≤ 0.005로 작다(예: F2F 제외 모델의 F2F에서 피부 −0.004, 밴드 −0.003. FaceSwap 제외 모델은 차단하면 오히려 +0.002–0.005). "배운 영역이 새 조작으로 옮겨 간다"는 06 §6.2의 기대도 확인되지 않는다.
+### 4.2 Interpretation
+- **For detecting the held-out manipulation itself (the core of H2a′), we found no difference between C13 and C01.** The 4-manipulation mean is +1.5 pt, and the CI includes 0. The CI of the 4-manipulation mean was newly computed in this report. The method is the same hierarchical bootstrap: videos were resampled at once from the union of the four sets (real videos are shared), and seeds were resampled paired within each manipulation. At the video level it is also +0.018 [−0.010, +0.048], p 0.213.
+- The pre-registered prediction "+2 pt or more when NT is held out" is **rejected at +0.1 pt**. The assumption that the mouth region is learned from F2F and transfers to NT is not supported.
+- In contrast, for the model with NT held out, **C13 was 6.4 pt higher in CDF-v2 AUC** (p < 0.001). For the model with F2F held out, FSh was also 4.8 pt higher (p 0.013). This points the same way as the P1 result in Table 1 (cross-dataset gain). However, per the pre-registration, the held-out-manipulation AUC is primary in the LOMO comparison, and the CDF-v2 and FSh columns are secondary. Given the number of comparisons (4 × 3 sets), individual significance should be read with caution (Holm was applied only to the held-out-manipulation set; all > 0.16).
+- The region-knockout ΔAUC of LOMO C13 on the held-out manipulation is also small, \|Δ\| ≤ 0.005 (e.g., on F2F for the model trained without F2F, skin −0.004, band −0.003; for the model trained without FaceSwap, knockout actually gives +0.002–0.005). The expectation in 06 §6.2 that "learned regions transfer to new manipulations" is also not confirmed.
 
 ---
 
-## 5. 기제 분석: 영역 prior는 켜져 있으나 결정에 거의 쓰이지 않는다
+## 5. Mechanism Analysis: The Region Prior Is Active but Barely Used for Decisions
 
-### 5.1 테스트 시 개입 (C13, 3시드 평균 ± SD, ΔAUC = 개입 − 기본, frame, 전체 테스트셋)
+### 5.1 Test-time interventions (C13, mean ± SD over 3 seeds, ΔAUC = intervention − default, frame, full test set)
 
-| 개입 | 평이한 설명 | CDF-v2 | FSh | FF++ |
+| Intervention | Plain explanation | CDF-v2 | FSh | FF++ |
 |---|---|---|---|---|
-| ko:all | HF 경로 전체 끄기 | **−0.0047 ± 0.0023** | +0.0021 ± 0.0017 | +0.0001 ± 0.0001 |
-| ko:mouth | 입 영역 게이트 끄기 | −0.0036 ± 0.0025 | +0.0005 | +0.0001 |
-| ko:band | 경계 밴드 게이트 끄기 | −0.0032 ± 0.0019 | +0.0005 | −0.0000 |
-| ko:skin | 피부 게이트 끄기 | −0.0020 ± 0.0002 | −0.0000 | −0.0000 |
-| ko:nose | 코 게이트 끄기 | −0.0013 ± 0.0008 | +0.0002 | +0.0000 |
-| ko:eyes | 눈 게이트 끄기 | −0.0003 ± 0.0002 | +0.0002 | +0.0000 |
-| swap:B-U | prior를 균일 지도로 교체 | −0.0029 ± 0.0033 | −0.0004 | −0.0003 |
-| swap:B-R | prior를 다른 영상의 것으로 교체 | +0.0001 ± 0.0001 | −0.0002 | −0.0001 |
-| (비교) C02 ko:hf | 게이트 없는 HF 끄기 | −0.0020 ± 0.0048 | −0.0011 | −0.0002 |
+| ko:all | Switch off the entire HF path | **−0.0047 ± 0.0023** | +0.0021 ± 0.0017 | +0.0001 ± 0.0001 |
+| ko:mouth | Switch off the mouth-region gate | −0.0036 ± 0.0025 | +0.0005 | +0.0001 |
+| ko:band | Switch off the boundary-band gate | −0.0032 ± 0.0019 | +0.0005 | −0.0000 |
+| ko:skin | Switch off the skin gate | −0.0020 ± 0.0002 | −0.0000 | −0.0000 |
+| ko:nose | Switch off the nose gate | −0.0013 ± 0.0008 | +0.0002 | +0.0000 |
+| ko:eyes | Switch off the eye gate | −0.0003 ± 0.0002 | +0.0002 | +0.0000 |
+| swap:B-U | Replace the prior with a uniform map | −0.0029 ± 0.0033 | −0.0004 | −0.0003 |
+| swap:B-R | Replace the prior with another video's prior | +0.0001 ± 0.0001 | −0.0002 | −0.0001 |
+| (Comparison) C02 ko:hf | Switch off the ungated HF | −0.0020 ± 0.0048 | −0.0011 | −0.0002 |
 
-`ko:all`은 이전 집계(C13 s0만, −0.0033)에서 세 시드 집계(−0.0047)로 갱신되었다. 시드별 값은 s0 −0.0033, s1 −0.0075(0.7345 대 기본 0.742), s2 −0.0032다.
+`ko:all` was updated from the earlier aggregate (C13 s0 only, −0.0033) to the 3-seed aggregate (−0.0047). Per-seed values are s0 −0.0033, s1 −0.0075 (0.7345 vs. default 0.742) and s2 −0.0032.
 
-**읽는 법**: 기제는 "꺼져 있지 않다". 게이트 평균 0.074와 가중치 성장이 확인되고(§1), CDF-v2에서 일관되게 음수다. 그러나 HF 경로를 통째로 없애도 CDF-v2 AUC는 **0.5 pt도 줄지 않는다**. P1 이득은 3.7 pt다. 즉 **P1 이득의 대부분(약 85% 이상)은 테스트 시점의 HF 경로를 거치지 않는다.** 영상과 맞지 않는 prior(B-R)를 넣어도 변화가 0이므로, 모델은 "영상 내용과 정렬된 영역 배치"를 쓰지 않는다(H4b′ 기각).
+**How to read this**: The mechanism is "not off." A mean gate of 0.074 and weight growth are confirmed (§1), and the values are consistently negative on CDF-v2. However, removing the HF path entirely reduces CDF-v2 AUC by **less than 0.5 pt**. The P1 gain is 3.7 pt. In other words, **most of the P1 gain (about 85% or more) does not pass through the HF path at test time.** Because inserting a prior that does not match the video (B-R) changes nothing, the model does not use "a region layout aligned with the video content" (H4b′ rejected).
 
-### 5.2 RGB 입력 가림(흐림): 모델은 어디의 화면 내용을 보는가 (3시드 평균, frame)
+### 5.2 RGB input occlusion (blur): which image content does the model look at? (mean over 3 seeds, frame)
 
-| 가린 영역 | C01 CDF-v2 | C13 CDF-v2 | C01 FSh | C13 FSh | C01 FF++ | C13 FF++ |
+| Occluded region | C01 CDF-v2 | C13 CDF-v2 | C01 FSh | C13 FSh | C01 FF++ | C13 FF++ |
 |---|---|---|---|---|---|---|
-| 입 | −0.118 | **−0.126** | −0.081 | −0.078 | −0.043 | −0.031 |
-| 눈 | −0.081 | −0.025 | −0.029 | −0.048 | −0.093 | −0.063 |
-| 피부 | −0.043 | −0.034 | −0.018 | −0.069 | −0.034 | −0.026 |
-| 경계 밴드 | −0.036 | −0.029 | −0.018 | −0.059 | −0.054 | −0.034 |
-| 코 | +0.018 | −0.000 | −0.042 | −0.049 | −0.029 | −0.030 |
+| Mouth | −0.118 | **−0.126** | −0.081 | −0.078 | −0.043 | −0.031 |
+| Eyes | −0.081 | −0.025 | −0.029 | −0.048 | −0.093 | −0.063 |
+| Skin | −0.043 | −0.034 | −0.018 | −0.069 | −0.034 | −0.026 |
+| Boundary band | −0.036 | −0.029 | −0.018 | −0.059 | −0.054 | −0.034 |
+| Nose | +0.018 | −0.000 | −0.042 | −0.049 | −0.029 | −0.030 |
 
-C01의 FSh 가림 값은 2시드다. RGB 입력을 가리면 두 모델 모두 수 pt에서 12 pt까지 떨어진다. 영역 게이트 차단(최대 0.4 pt)보다 **수십 배 크다**. 두 모델 모두 CDF-v2에서는 **입 영역의 RGB 내용**에 가장 크게 의존한다(−12–13 pt). C13은 C01보다 눈 의존이 작고(CDF-v2 −2.5 대 −8.1 pt), FSh에서는 피부·밴드 의존이 크다. 즉 C13 학습은 **RGB 스트림이 보는 곳 자체를 바꿨다**. 이것이 P1 이득이 HF 경로 밖에서 생겼다는 §5.1의 결론과 맞는다(가림 값은 기술 통계이며 CI는 계산하지 않았다).
+The C01 FSh occlusion values are from 2 seeds. Occluding the RGB input lowers both models by a few pt up to 12 pt. This is **tens of times larger** than region-gate knockout (at most 0.4 pt). On CDF-v2, both models rely most on the **RGB content of the mouth region** (−12 to −13 pt). C13 relies less on the eyes than C01 (CDF-v2 −2.5 vs. −8.1 pt) and, on FSh, relies more on the skin and band. That is, C13 training **changed where the RGB stream itself looks**. This agrees with the §5.1 conclusion that the P1 gain arose outside the HF path (occlusion values are descriptive statistics; no CI was computed).
 
-### 5.3 다른 조건이 주는 증거
+### 5.3 Evidence from other conditions
 
-| 관찰 | 근거 | 뜻 |
+| Observation | Basis | Meaning |
 |---|---|---|
-| 게이트가 닫힌 C13IB(평균 G 0.001–0.003)가 C13과 같은 성능 | CDF-v2 0.742 대 0.741, S4 Δ −0.001, p 0.913 | 영역 게이트로 들어가는 HF 정보가 거의 없어도 이득이 그대로 → 이득의 출처는 게이트 HF가 아님 |
-| 영역 배치를 없앤 C23·얼굴 1채널 C16이 점추정상 더 높음 | 0.754, 0.759 대 0.741 | 영역 분해 자체의 이득 없음 |
-| 영역 MIL 손실을 뺀 C17도 같음 | 0.740, S3 p 0.918 | 영역 손실도 주 원인이 아님 |
-| HF만 더한 C02는 C01과 C13 사이 | 0.724, X1 p 0.243, S2 p 0.482 | 분리 불가. 보조(dense) 헤드는 C02에 없고 C13·C17·C13IB·C23 등에 공통으로 있다 |
-| 2-스트림 + 보조 헤드 조건 8개가 모두 0.720–0.759 | 표 1 | 이득은 "영역 설계"가 아니라 이 조건들이 공유하는 구성(HF 분기 + RGB 위치별 보조 CE 헤드 + 융합 꼬리)에서 나왔을 가능성이 크다 |
+| C13IB, whose gate is closed (mean G 0.001–0.003), performs the same as C13 | CDF-v2 0.742 vs. 0.741, S4 Δ −0.001, p 0.913 | The gain persists even with almost no HF information entering the region gate → the source of the gain is not the gated HF |
+| C23 (no region layout) and the one-channel face C16 are higher in point estimate | 0.754, 0.759 vs. 0.741 | No gain from region decomposition itself |
+| C17, without the region MIL loss, is the same | 0.740, S3 p 0.918 | The region loss is not the main cause either |
+| C02, with only HF added, lies between C01 and C13 | 0.724, X1 p 0.243, S2 p 0.482 | Cannot be separated. The auxiliary (dense) head is absent in C02 and common to C13, C17, C13IB, C23 and others |
+| All 8 conditions with two streams + auxiliary head lie in 0.720–0.759 | Table 1 | The gain likely comes not from the "region design" but from the configuration these conditions share (HF branch + position-wise dense auxiliary cross-entropy head on RGB + fusion tail) |
 
-마지막 행은 **가설**이다. Tier 1에는 "C01 + 위치별 보조 헤드만" 조건이 없어 직접 검증하지 못했다. Tier 2에서 그 조건 하나(3시드)로 확인할 수 있다.
+The last row is a **hypothesis**. Tier 1 has no "C01 + position-wise auxiliary head only" condition, so it could not be tested directly. Tier 2 can test it with that one condition (3 seeds).
 
-### 5.4 CAM 집중비 (H4a′, 가짜 프레임, 3시드 평균, RGB 마지막 1/8 해상도 층 기준)
+### 5.4 CAM concentration ratio (H4a′, fake frames, mean over 3 seeds, based on the last RGB layer at 1/8 resolution)
 
-| 조작 | 사전 지정 주 영역 | C01 | C13 | C13이 높은가 |
+| Manipulation | Pre-specified main region | C01 | C13 | Is C13 higher? |
 |---|---|---|---|---|
-| DF | 코 / 입 / 눈 | 1.44 / 1.51 / 1.34 | 1.42 / 1.37 / 1.31 | 아니오 / 아니오 / 아니오 |
-| F2F | 입 | 1.40 | 1.27 | 아니오 |
-| FaceSwap | 코 / 눈 | 1.45 / 1.24 | 1.21 / 1.26 | 아니오 / 예(+0.02) |
-| NT | 입 | 1.21 | 1.31 | 예(+0.10) |
-| FSh(FSh-test) | 눈 | 0.94 | 0.97 | 예(+0.03) |
+| DF | Nose / mouth / eyes | 1.44 / 1.51 / 1.34 | 1.42 / 1.37 / 1.31 | No / No / No |
+| F2F | Mouth | 1.40 | 1.27 | No |
+| FaceSwap | Nose / eyes | 1.45 / 1.24 | 1.21 / 1.26 | No / Yes (+0.02) |
+| NT | Mouth | 1.21 | 1.31 | Yes (+0.10) |
+| FSh (FSh-test) | Eyes | 0.94 | 0.97 | Yes (+0.03) |
 
-8칸 중 3칸만 C13이 높고, 그 차이도 0.1 이하다. 따라서 H4a′는 지지되지 않는다. C13의 융합(HF) 층 CAM은 입에 14–18배 몰리지만, 이는 게이트 G_k = P̃_k가 정한 템플릿 영역 모양을 반영할 뿐이다. 해당 경로의 AUC 기여가 0.5 pt 미만이므로(§5.1) 판정 근거로 해석하지 않는다.
+C13 is higher in only 3 of 8 cells, and those differences are 0.1 or less. H4a′ is therefore not supported. The CAM of the C13 fusion (HF) layer is concentrated 14–18 times on the mouth, but this merely reflects the template region shape set by the gate G_k = P̃_k. Because the AUC contribution of that path is below 0.5 pt (§5.1), we do not interpret it as decision evidence.
 
-### 5.5 원인: HF 분기의 용량·표현 부족과 "RGB만으로 풀리는" 학습 분포 (08 §10.1, C13 s0)
+### 5.5 Cause: limited capacity and representation of the HF branch, and a training distribution "solvable by RGB alone" (08 §10.1, C13 s0)
 
-| 관찰 | 값 | 뜻 |
+| Observation | Value | Meaning |
 |---|---|---|
-| HF 헤드 자체 학습 손실(MIL_HF) | 0.76 → 0.34(종료). 같은 형태의 RGB 손실은 0.52 → 0.036 | HF 분기는 학습 데이터조차 잘 맞추지 못함(무정보 기준 ln 2 = 0.69) |
-| HF 헤드 단독 AUC | FF++ 0.596 / CDF-v2 0.553 / FSh 0.527 | RGB 헤드(0.983 / 0.721 / 0.631)에 크게 못 미침 |
-| 두 헤드의 사후 최적 선형 결합 | FF++ +0.000 / CDF-v2 +0.003 / FSh +0.000 | 테스트에 맞춰 결합해도 얻을 것이 없음. RGB와 상보적인 정보가 없음 |
-| RGB가 헷갈리는 프레임(하위 20%)에서 HF AUC | 0.47–0.53 | RGB가 틀리는 곳에서 HF도 우연 수준 |
-| RGB 스트림의 학습 분포 성능 | FF++ 검증 frame AUC 0.98 이상 | 분류기가 HF를 쓸 유인이 없음 |
+| Training loss of the HF head itself (MIL_HF) | 0.76 → 0.34 (end). The RGB loss of the same form goes 0.52 → 0.036 | The HF branch does not fit even the training data well (uninformative reference ln 2 = 0.69) |
+| AUC of the HF head alone | FF++ 0.596 / CDF-v2 0.553 / FSh 0.527 | Far below the RGB head (0.983 / 0.721 / 0.631) |
+| Post hoc optimal linear combination of the two heads | FF++ +0.000 / CDF-v2 +0.003 / FSh +0.000 | Nothing to gain even when combined to fit the test set. No information complementary to RGB |
+| HF AUC on frames where RGB is uncertain (bottom 20%) | 0.47–0.53 | Where RGB is wrong, HF is also at chance level |
+| In-distribution performance of the RGB stream | FF++ validation frame AUC 0.98 or higher | The classifier has no incentive to use HF |
 
-**결론**: 영역 prior 기제는 작동하지만(게이트 열림, 가중치 성장, 차단 반응이 0이 아님) 결정 기여가 작다. 원인은 두 가지가 겹친 것이다. (1) HF 분기(SRM 필터 → 4개 합성곱 블록, 비백본 전체 0.28 M 파라미터)가 너무 작고 표현력이 부족해 스스로 판별 신호를 만들지 못한다. (2) FF++에서는 RGB 스트림만으로 학습 분포가 거의 완벽히 풀려서, 분류기가 약한 HF 서술자에 기댈 이유가 없다. 이 상태에서는 HF 쪽에서만 다른 P2–P4′의 영역 구성 차이가 1차 지표에 드러날 수 없다. 이 결과는 영역 구성 비교의 "차이 없음"이 **영역 아이디어의 반증이라기보다 검사력 없는 시험**이었음을 뜻한다. 다만 이것은 사후 해석이므로 논문에서는 한계로 서술한다.
+**Conclusion**: The region-prior mechanism works (gate open, weights growing, nonzero knockout response), but its contribution to decisions is small. The cause is a combination of two factors. (1) The HF branch (SRM filter → 4 convolutional blocks, 0.28 M parameters for all non-backbone parts) is too small and not expressive enough to produce a discriminative signal of its own. (2) On FF++, the RGB stream alone almost perfectly solves the training distribution, so the classifier has no reason to rely on weak HF descriptors. In this state, the region-configuration differences of P2–P4′, which differ only on the HF side, cannot show up in the primary metric. This result means that the "no difference" in the region-configuration comparisons was **a test without power rather than a refutation of the region idea**. Since this is a post hoc interpretation, however, the paper presents it as a limitation.
 
 ---
 
-## 6. 그림 1 원자료와 스크립트
+## 6. Figure 1 Source Data and Script
 
-- 스크립트: `scripts/fig_tier1.py` (실행 `.venv/bin/python scripts/fig_tier1.py`, 입력 `results/summary/per_run.csv`, `stats_primary.csv`)
-- 출력: `results/figures/fig1_cross_dataset.png`(300 dpi, 2160 × 1080 px), `results/figures/fig1_cross_dataset.pdf`, 원자료 `results/figures/fig1_data.csv`(조건 × 평가셋 22행: 평균, SD, 시드별 값)
-- 형태: 두 패널(왼쪽 CDF-v2, 오른쪽 FSh). 가로축은 11개 조건 코드, 점은 3시드 평균, 오차 막대는 시드 SD, 옆의 작은 점은 시드별 값, 점선은 C01 평균. 세로축이 0에서 시작하지 않으므로 막대 대신 점-구간 그림을 썼다(잘린 막대는 차이를 과장한다). 회색 사각형 = 기준·선행 기법, 파랑 원 = HF 2-스트림 변형, 주황 마름모 = 제안 C13(색 + 모양 이중 부호화). C13 위에 P1 Δ와 p를 표기했다. 축·범례는 영문(한글 폰트 문제 회피)
-- 권장 캡션(국문): "그림 1. 조건별 교차 데이터셋(Celeb-DF v2, 왼쪽)과 미학습 조작(FaceShifter, 오른쪽) frame AUC. 점은 3시드 평균, 막대는 시드 표준편차, 점선은 기준 모델(C01) 평균. 학습은 모두 FF++ c23, 체크포인트는 FF++ 검증셋 기준으로 선택."
+- Script: `scripts/fig_tier1.py` (run with `.venv/bin/python scripts/fig_tier1.py`; inputs `results/summary/per_run.csv`, `stats_primary.csv`)
+- Outputs: `results/figures/fig1_cross_dataset.png` (300 dpi, 2160 × 1080 px), `results/figures/fig1_cross_dataset.pdf`, source data `results/figures/fig1_data.csv` (22 rows of condition × evaluation set: mean, SD, per-seed values)
+- Layout: two panels (left CDF-v2, right FSh). The horizontal axis has the 11 condition codes; points are 3-seed means, error bars are seed SDs, small points beside them are per-seed values, and the dashed line is the C01 mean. Because the vertical axis does not start at 0, we used point-interval plots instead of bars (truncated bars exaggerate differences). Gray squares = baseline and prior method, blue circles = HF two-stream variants, orange diamond = RP-Gate C13 (double encoding by color + shape). The P1 Δ and p are annotated above C13. Axes and legend are in English (to avoid Korean font problems)
+- Recommended caption (Korean original, translated): "Figure 1. Frame AUC by condition on the cross-dataset set (Celeb-DF v2, left) and the unseen manipulation (FaceShifter, right). Points are 3-seed means, bars are seed standard deviations, and the dashed line is the mean of the baseline model (C01). All models are trained on FF++ c23, and checkpoints are selected on the FF++ validation set."
 
-| 코드 | 범례 문구(영문) | CDF-v2 평균 ± SD | FSh 평균 ± SD |
+| Code | Legend text (English) | CDF-v2 mean ± SD | FSh mean ± SD |
 |---|---|---|---|
 | C01 | Baseline: EfficientNet-B4 (RGB only) | 0.704 ± 0.016 | 0.609 ± 0.012 |
 | C05 | ADDNet-style organ-mask attention (RGB) | 0.690 ± 0.030 | 0.542 ± 0.028 |
@@ -287,58 +289,58 @@ C01의 FSh 가림 값은 2시드다. RGB 입력을 가리면 두 모델 모두 �
 | C23 | + HF, uniform prior (no layout) | 0.754 ± 0.013 | 0.675 ± 0.010 |
 | C16 | + HF, whole-face 1-ch prior | 0.759 ± 0.006 | 0.666 ± 0.035 |
 | C14 | + HF, boundary-band 1-ch prior | 0.730 ± 0.030 | 0.657 ± 0.038 |
-| C13 | Proposed RP-Gate: 5-region prior | 0.741 ± 0.020 | 0.651 ± 0.019 |
+| C13 | RP-Gate: 5-region prior | 0.741 ± 0.020 | 0.651 ± 0.019 |
 | C13L | C13 w/ per-frame landmark regions | 0.731 ± 0.011 | 0.659 ± 0.027 |
 | C13IB | C13 w/ confidence gate (1-c)P | 0.742 ± 0.002 | 0.657 ± 0.018 |
 | C17 | C13 w/o region MIL losses | 0.740 ± 0.035 | 0.657 ± 0.023 |
 | C19 | C13 + mask supervision | 0.720 ± 0.012 | 0.667 ± 0.013 |
 
-2쪽 논문에서 지면이 부족하면 C01·C05·C02·C13·C14·C16·C23 7개만 남기도록 스크립트의 `CONDS` 목록을 줄이면 된다.
+If space is short in the 2-page paper, shorten the `CONDS` list in the script to keep only the 7 conditions C01, C05, C02, C13, C14, C16 and C23.
 
 ---
 
-## 7. 한계와 해석 주의
+## 7. Limitations and Cautions for Interpretation
 
-| 한계 | 내용 | 논문에서의 처리 |
+| Limitation | Details | Handling in the paper |
 |---|---|---|
-| 시드 3개 | 같은 시드 재실행 차이(1.5–1.8 pt)가 시드 간 SD(1.6 pt)와 같다(05 §4). 3시드는 사실상 "3회 반복"이고 MDE는 약 3 pt | "3회 반복 평균 ± 표준편차"로 표기. 1–2 pt 차이는 판정 불가라고 명시 |
-| 프레임 단위 CI의 의미 | CI는 시드와 테스트 영상을 재표집한 것이다. 학습 데이터 자체의 변동(다른 학습 집합)은 반영하지 못한다. 단일 테스트셋 결과다 | "부트스트랩 95% CI(시드·영상 재표집)"로 방법 명시 |
-| A_val 선택 잡음 | FF++ 검증 AUC가 0.97–0.98에 몰려 있어 시점 선택이 사실상 무작위다(05 §3). mean19도 같은 방향이라 결론은 유지된다 | 보조 지표 mean19 병기 |
-| 단일 학습 데이터셋·단일 백본 | FF++ c23과 EfficientNet-B4만 썼다. 교차 데이터셋은 CDF-v2 하나뿐이다(DFDC·DF40 미평가) | "제한적 평가"로 명시(도메인 규범 §2.1) |
-| 강건성 미평가 | JPEG·흐림·리사이즈 후처리, c40 압축 평가(H3 계열)는 Tier 1 범위 밖 | 한계로 적음 |
-| HF 의존도 약함 | 영역 게이트 경로의 테스트 시 기여가 0.5 pt 미만이다. 그래서 영역 구성 비교(P2–P4′)가 사실상 검사력이 없었다 | P1 이득을 "영역 prior 덕분"이라고 쓰지 말 것. "제안 구성 전체의 효과"로 한정 |
-| 이득 출처 미분리 | C13 대 C01 이득이 HF 분기·보조 헤드·융합 꼬리 중 어디서 왔는지 Tier 1 설계로는 가를 수 없다(C02와의 차이도 유의하지 않음) | 원인은 가설로만 제시 |
-| 사후 수정의 투명성 | 첫 실행에서 기제 고장(게이트 닫힘, HF 가중치 0)을 발견하고 게이트·융합·감쇠를 고쳤다(08, 사용자 결정 10-18 22:40). 결과를 보고 조건을 고른 것은 아니지만 사전 등록 이후의 변경이다. 원 게이트는 C13IB로 함께 보고했다. 마스크 이진화 규약 변경(07 §1.1), C19 장치 오류 수정도 있었다 | 방법 절에 "사전 등록 후 기제 수정 1회와 그 사유" 한 문장 |
-| C05 재현의 약함 | ADDNet식 재현이 기준보다도 낮다. S5 "선행 기법 대비 우세"는 원 논문 성능 대비 주장이 아니다 | "동일 레시피 재현 조건 대비"로 한정 |
-| 다중 비교 | 1차 4개만 Holm 보정했다. 2차·LOMO·보조 평가셋의 p는 보정 전 값이다 | 보정 전 값임을 표기 |
-| 개입 분석의 통계 | 영역 차단·가림·CAM은 3시드 평균(±SD)의 기술 통계이고 CI 검정은 하지 않았다 | 기술 통계로 서술 |
+| Three seeds | The difference between reruns with the same seed (1.5–1.8 pt) equals the between-seed SD (1.6 pt) (05 §4). Three seeds are effectively "3 repetitions," and the MDE is about 3 pt | Report as "mean ± standard deviation over 3 repetitions." State that 1–2 pt differences cannot be decided |
+| Meaning of frame-level CIs | The CIs resample seeds and test videos. They do not reflect variation in the training data itself (different training sets). Results are from a single test set | State the method as "bootstrap 95% CI (resampling seeds and videos)" |
+| A_val selection noise | FF++ validation AUC clusters at 0.97–0.98, so checkpoint selection is effectively random (05 §3). mean19 points the same way, so the conclusions hold | Report the secondary metric mean19 alongside |
+| Single training dataset, single backbone | Only FF++ c23 and EfficientNet-B4 were used. The only cross-dataset set is CDF-v2 (DFDC and DF40 not evaluated) | State as a "limited evaluation" (domain norms §2.1) |
+| Robustness not evaluated | JPEG, blur and resize post-processing and c40 compression (H3 family) are outside Tier 1 scope | Stated as a limitation |
+| Weak HF reliance | The test-time contribution of the region-gate path is below 0.5 pt. As a result, the region-configuration comparisons (P2–P4′) effectively had no power | Do not write that the P1 gain is "due to the region prior." Restrict it to "the effect of the full RP-Gate configuration" |
+| Source of the gain not separated | The Tier 1 design cannot tell whether the C13 vs. C01 gain came from the HF branch, the auxiliary head or the fusion tail (the difference from C02 is also not significant) | Present the cause only as a hypothesis |
+| Transparency of the post hoc fix | In the first run we found a mechanism fault (gate closed, HF weights 0) and fixed the gate, fusion and decay (08, user decision 10-18 22:40). Conditions were not chosen after seeing results, but this is a change after pre-registration. The original gate is reported alongside as C13IB. There were also a change in the mask binarization convention (07 §1.1) and the C19 device error fix | One sentence in the Methods section: "one mechanism fix after pre-registration and its reason" |
+| Weak C05 reproduction | The ADDNet-style reproduction is lower than even the baseline. The S5 "advantage over the prior method" is not a claim relative to the original paper's performance | Restrict to "relative to a reproduction with the same recipe" |
+| Multiple comparisons | Only the 4 primary comparisons were Holm-adjusted. p-values for secondary, LOMO and secondary evaluation sets are unadjusted | Mark them as unadjusted values |
+| Statistics of intervention analyses | Region knockout, occlusion and CAM are descriptive statistics as 3-seed means (±SD); no CI tests were run | Describe as descriptive statistics |
 
 ---
 
-## 8. 논문용 핵심 문장 5개 (평이한 한국어, 숫자 포함)
+## 8. Five Key Sentences for the Paper (plain language, with numbers)
 
-1. 얼굴 영역 지도로 고주파 정보를 골라 넣는 제안 모델(C13)은 학습에 쓰지 않은 Celeb-DF v2에서 AUC 0.741을 기록해 기준 모델 EfficientNet-B4(0.704)보다 3.7 pt 높았다(부트스트랩 95% 신뢰구간 +0.9–+6.7 pt, Holm 보정 p = 0.028).
-2. 학습에 쓰지 않은 조작 FaceShifter에서도 AUC가 0.609에서 0.651로 4.3 pt 올랐고(p = 0.012), 학습과 같은 FaceForensics++에서는 0.982와 0.983으로 성능이 유지되었다.
-3. 그러나 영역을 5개(경계·눈·코·입·피부)로 나눈 모델은 경계만 쓴 모델, 얼굴 전체를 한 덩어리로 쓴 모델, 위치 정보가 없는 균일 지도 모델과 비교해 통계적으로 차이를 보이지 않았다(모든 비교 p > 0.2).
-4. 테스트 때 고주파 경로 전체를 꺼도 Celeb-DF v2 AUC는 0.005만 줄었지만, 입력 영상에서 입 부분을 흐리게 지우면 0.126이 줄었다. 모델의 판단은 주로 컬러(RGB) 영상, 특히 입 주변의 내용에 기대고 있다.
-5. 고주파 분기는 혼자서 Celeb-DF v2 AUC 0.553에 그칠 만큼 판별력이 약했다. 따라서 성능 향상은 영역 지도 자체보다 두 갈래 구조와 보조 학습이 컬러 영상 표현을 바꾼 결과로 보이며, 고주파 분기를 키우는 것이 다음 과제다.
+1. RP-Gate (C13), which feeds in high-frequency information selected by facial region maps, reached an AUC of 0.741 on Celeb-DF v2, which was not used in training, 3.7 pt higher than the baseline EfficientNet-B4 (0.704) (bootstrap 95% confidence interval +0.9 to +6.7 pt, Holm-adjusted p = 0.028).
+2. On FaceShifter, a manipulation not used in training, AUC also rose by 4.3 pt from 0.609 to 0.651 (p = 0.012), while on FaceForensics++, the training source, performance was maintained at 0.982 and 0.983.
+3. However, the model that splits the face into five regions (boundary, eyes, nose, mouth, skin) showed no statistical difference from a model using only the boundary, a model treating the whole face as one block, or a model with a uniform map without location information (all comparisons p > 0.2).
+4. Switching off the entire high-frequency path at test time reduced Celeb-DF v2 AUC by only 0.005, whereas blurring out the mouth in the input image reduced it by 0.126. The model's decisions rely mainly on the color (RGB) image, especially the content around the mouth.
+5. The high-frequency branch was weakly discriminative, reaching only 0.553 Celeb-DF v2 AUC on its own. The improvement therefore appears to result from the two-stream structure and auxiliary training changing the color-image representation rather than from the region maps themselves, and enlarging the high-frequency branch is the next task.
 
 ---
 
-## 9. 재현 정보
+## 9. Reproduction Information
 
-| 항목 | 위치 |
+| Item | Location |
 |---|---|
-| 1차·2차·LOMO 검정 | `scripts/stats_tier1.py` → `results/summary/stats_{primary,secondary,lomo_*}.csv` (n_boot 2000, seed 0) |
-| LOMO 4종 평균(이 보고서) | 스크래치 스크립트(저장소 밖). `stats_tier1.load_scores`·`AUCBoot`를 재사용하고, 영상 합집합을 한 번에 재표집, 조작별로 시드를 짝지어 재표집, 2,000회, seed 0. 결과 frame +0.0152 [−0.0068, +0.0379] p 0.191, video +0.0183 [−0.0100, +0.0480] p 0.213 |
-| 조건 평균·실행별 값 | `results/summary/{condition_means,per_run,lomo}.csv`, `tier1_summary.md` |
-| 기제 분석 | `scripts/eval_regions.py`(knockout·swap·occlude·cam) → `region_deltas*.csv`, `cam_*.csv` |
-| 그림 1 | `scripts/fig_tier1.py` → `results/figures/` |
-| 조건 설정 | `configs/conditions/{C02,C05,C13,C13IB,C13L,C14,C16,C17,C19,C23}.yaml` |
+| Primary, secondary and LOMO tests | `scripts/stats_tier1.py` → `results/summary/stats_{primary,secondary,lomo_*}.csv` (n_boot 2000, seed 0) |
+| LOMO 4-manipulation mean (this report) | Scratch script (outside the repository). Reuses `stats_tier1.load_scores` and `AUCBoot`; resamples the union of videos at once, resamples seeds paired per manipulation, 2,000 resamples, seed 0. Results: frame +0.0152 [−0.0068, +0.0379] p 0.191, video +0.0183 [−0.0100, +0.0480] p 0.213 |
+| Condition means and per-run values | `results/summary/{condition_means,per_run,lomo}.csv`, `tier1_summary.md` |
+| Mechanism analysis | `scripts/eval_regions.py` (knockout, swap, occlude, cam) → `region_deltas*.csv`, `cam_*.csv` |
+| Figure 1 | `scripts/fig_tier1.py` → `results/figures/` |
+| Condition configs | `configs/conditions/{C02,C05,C13,C13IB,C13L,C14,C16,C17,C19,C23}.yaml` |
 
-## 10. 변경 이력
+## 10. Change Log
 
-| 날짜 | 변경 | 근거 |
+| Date | Change | Basis |
 |---|---|---|
-| 2026-10-23 07:50 | 초안: 가설 판정(§2), 표 1·2 후보(§3·§4), 기제 분석(§5, ko:all 3시드 반영), 그림 1 스크립트·산출물(§6), 한계(§7), 핵심 문장(§8) | Tier 1 54회 완료, `stats_*.csv`, 08 §10.1 |
-| 2026-10-23 07:50 | H2a′ 판정용 LOMO 4종 평균 이득 부트스트랩 추가 계산(저장소 파일 미변경) | 06 §4.3 H2a′ 판정 규칙에 평균 이득 CI가 필요 |
+| 2026-10-23 07:50 | Draft: hypothesis decisions (§2), Table 1 and 2 candidates (§3·§4), mechanism analysis (§5, ko:all with 3 seeds), Figure 1 script and outputs (§6), limitations (§7), key sentences (§8) | 54 Tier 1 runs completed, `stats_*.csv`, 08 §10.1 |
+| 2026-10-23 07:50 | Additional bootstrap computation of the LOMO 4-manipulation mean gain for the H2a′ decision (no repository files changed) | The H2a′ decision rule in 06 §4.3 requires a CI of the mean gain |

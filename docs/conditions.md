@@ -1,74 +1,75 @@
-# 실험 조건 코드
+# Control and Ablation Configurations
 
-모든 조건은 `configs/base.yaml`(공통 학습 레시피)에 `configs/conditions/<코드>.yaml`을 덧씌워 만듭니다.
-조건 파일은 `inherit:`로 다른 조건을 물려받고, 바뀌는 항목만 적습니다. 예를 들어 `C14.yaml`은 `C13.yaml`을 물려받아 사전 마스크만 바꿉니다.
+Every configuration is built from `configs/base.yaml` (shared training recipe) overlaid with
+`configs/conditions/<code>.yaml`. A configuration file inherits from another configuration with `inherit:` and lists only
+the keys that change; for example, `C14.yaml` inherits from `C13.yaml` and changes only the region masks.
 
-## 공통 학습 레시피 (DeepfakeBench 기준)
+## Shared Training Recipe (DeepfakeBench)
 
-| 항목 | 값 |
+| Item | Value |
 |---|---|
-| 학습 데이터 | FaceForensics++ c23 학습 분할: 원본 720 + 조작 4종(Deepfakes, Face2Face, FaceSwap, NeuralTextures) × 720 = 3,600영상, 영상당 32프레임 |
-| 입력 | 얼굴 랜드마크로 정렬해 자른 256×256 RGB |
-| 백본 | EfficientNet-B4 (timm `tf_efficientnet_b4.aa_in1k`, ImageNet 사전학습) |
-| 최적화 | Adam, 학습률 2×10⁻⁴, 가중치 감쇠 5×10⁻⁴(HF 조건은 백본에만 적용), 배치 32, 10 epoch, bf16 |
-| 모델 선택 | 학습 중 19번 검증하고 FF++ 검증 프레임 AUC가 가장 높은 시점의 가중치 |
-| 평가 | FF++ 테스트, FaceShifter(학습에 안 쓴 조작), Celeb-DF v2 테스트(다른 데이터셋) |
-| 반복 | 조건마다 시드 0, 1, 2 |
+| Training data | FF++ c23 training split: 720 original videos + four manipulations (Deepfakes, Face2Face, FaceSwap, NeuralTextures) × 720 = 3,600 videos, 32 frames per video |
+| Input | 256×256 RGB face aligned and cropped with facial landmarks |
+| Backbone | EfficientNet-B4 (timm `tf_efficientnet_b4.aa_in1k`, ImageNet-pretrained) |
+| Optimization | Adam, learning rate 2×10⁻⁴, weight decay 5×10⁻⁴ (backbone only for HF configurations), batch size 32, 10 epochs, bf16 |
+| Checkpoint selection | 19 validations during training; the checkpoint with the highest FF++ validation frame AUC (validation selection) |
+| Evaluation | FF++ test, FaceShifter (manipulation not used for training), CDF-v2 test (cross-dataset), FF++ c40, seven image degradations |
+| Repetitions | Seeds 0, 1, and 2 for every configuration |
 
-## Tier 1 조건
+## EfficientNet-B4 Configurations
 
-✓는 사용, ✗는 미사용입니다.
+A check mark indicates that the component is used.
 
-| 코드 | 한 줄 설명 | HF 스트림 | 부위별 가중 | 보조 손실 | 사전 마스크 |
-|:-:|:--|:-:|:-:|:-:|:--|
-| C01 | 기준 모델: RGB만 | ✗ | ✗ | ✗ | – |
-| C05 | 선행 방식 재현: 기관 마스크를 RGB 특징에 곱함 | ✗ | ✗ | ✗ | 프레임별 기관 마스크(입력 쪽) |
-| C02 | HF 스트림만 추가 | ✓ | ✗ | ✗ | – |
-| **C13** | **RP-Gate** | ✓ | ✓ | ✓ | 5개 부위, 평균 얼굴 템플릿 |
-| C17 | C13에서 부위 MIL 손실 제거 | ✓ | ✓ | 밀집 CE만 | 5개 부위, 템플릿 |
-| C13L | 부위를 프레임별 랜드마크로 설정 | ✓ | ✓ | ✓ | 5개 부위, 프레임별 |
-| C14 | 경계 밴드만 | ✓ | ✓ | ✓ | 경계 밴드 1장 |
-| C16 | 얼굴 전체 한 장 | ✓ | ✓ | ✓ | 얼굴 전체 1장 |
-| C23 | 위치 정보 없는 균일 마스크 | ✓ | ✓ | ✓ | 균일(모든 위치 같은 값) |
-| C13IB | 가중값에 RGB 보조 헤드의 확신도 (1 − c)를 곱함 | ✓ | ✓ | ✓ | 5개 부위, 템플릿 |
-| C19 | 조작 마스크로 부위 라벨을 만들어 감독 | ✓ | ✓ | ✓(마스크 라벨) | 5개 부위, 템플릿 |
+| Code | Name in the paper | HF stream | Region weighting | Auxiliary loss | Region MIL | Region masks / remark |
+|:-:|:--|:-:|:-:|:-:|:-:|:--|
+| C01 | RGB baseline | | | | | |
+| C01A | Auxiliary-loss control | | | ✓ | | |
+| C02 | Plain fusion | ✓ | | | | |
+| C05 | Organ attention | | | | | Organ masks applied to the RGB features (ADDNet re-implementation) |
+| **C13** | **RP-Gate** | ✓ | ✓ | ✓ | ✓ | Five regions, mean-face template |
+| C14 | Boundary-only | ✓ | ✓ | ✓ | ✓ | Boundary band only |
+| C16 | Whole-face mask | ✓ | ✓ | ✓ | ✓ | Single face mask |
+| C23 | Uniform map | ✓ | ✓ | ✓ | ✓ | Constant map (no spatial layout) |
+| C13L | Per-frame landmarks | ✓ | ✓ | ✓ | ✓ | Five regions detected in each frame |
+| C17 | Without region MIL | ✓ | ✓ | ✓ | | Five regions, template |
+| C13IB | Confidence gate | ✓ | ✓ | ✓ | ✓ | Template masks scaled by one minus the RGB auxiliary confidence (originally specified gate) |
+| C19 | Mask-label supervision | ✓ | ✓ | ✓ | ✓ | Region MIL labels derived from manipulation masks |
 
-- **보조 손실**: 밀집 CE(RGB 16×16 특징의 위치마다 진위를 맞히게 함)와 부위 MIL 손실(부위별 점수 중 하나 이상이 조작 단서를 담게 함)입니다.
-- **제외 조작 교차 검증(LOMO)**: C13과 C01을 FF++ 조작 4종 중 1종을 빼고 학습해, 뺀 조작에서 평가합니다. 실행 이름은 `S5_<코드>_LOMO-<조작>_s<시드>`입니다.
-- 실행 이름 규칙: `S1_<코드>_FFc23_s<시드>`(Tier 1), `R0_C01_FFc23_s<시드>`(기준 모델 재현).
+- **Auxiliary loss**: dense cross-entropy at every position of the 16×16 RGB feature map. **Region MIL**: region-level
+  multiple-instance losses that require at least one region score to carry evidence of manipulation.
+- The four pre-registered primary comparisons are RP-Gate vs. RGB baseline and RP-Gate vs. each layout control
+  (boundary-only, whole-face mask, uniform map).
+- **Leave-one-manipulation-out (LOMO)**: RP-Gate and the RGB baseline are trained without one of the four FF++
+  manipulations and evaluated on the held-out manipulation. Run names: `S5_<code>_LOMO-<manipulation>_s<seed>`.
+- Run names: `S1_<code>_FFc23_s<seed>` (EfficientNet-B4) and `R0_C01_FFc23_s<seed>` (reproduction of the RGB baseline).
 
-## 저널 원고의 추가 구성과 논문 이름
+## Additional Backbones
 
-저널 원고는 실험 코드 대신 아래 이름을 씁니다. 백본 접미어는 X = Xception, R50 = ResNet-50, CNX = ConvNeXt-T이고,
-바뀌는 것은 RGB 백본뿐입니다(HF 스트림, 마스크, 손실, 학습 레시피는 같음).
+Only the RGB backbone changes; the HF stream, region masks, losses, and training recipe remain identical. Suffixes:
+X = Xception, R50 = ResNet-50, CNX = ConvNeXt-T.
 
-| 코드 | 논문 이름 | 설명 | 백본 |
-|:-:|:--|:--|:--|
-| C01 | RGB baseline | 기준 모델 | B4, X, R50, CNX |
-| C01A | Auxiliary-loss control | C01 + 밀집 보조 손실(HF 스트림 없음) | B4, X, R50, CNX |
-| C02 | Plain fusion | HF 스트림만 추가 | B4, X |
-| C05 | Organ attention | 기관 마스크를 RGB 특징에 곱함(ADDNet 재현) | B4 |
-| C13 | RP-Gate | 5개 부위 마스크로 HF 특징 가중 | B4, X, R50, CNX |
-| C14 | Boundary-only | 경계 밴드만 | B4 |
-| C16 | Whole-face mask | 얼굴 전체 마스크 1장 | B4, X |
-| C23 | Uniform map | 균일 마스크 | B4, X, R50, CNX |
-| C13L | Per-frame landmarks | 부위를 프레임별 랜드마크로 설정 | B4 |
-| C17 | Without region MIL | 부위 MIL 손실 제거 | B4 |
-| C13IB | Confidence gate | 처음 설계한 확신도 게이트 | B4 |
-| C19 | Mask-label supervision | 조작 마스크로 부위 라벨 감독 | B4 |
+| Code | Name in the paper | Xception | ResNet-50 | ConvNeXt-T |
+|:-:|:--|:-:|:-:|:-:|
+| C01 | RGB baseline | C01X | C01R50 | C01CNX |
+| C01A | Auxiliary-loss control | C01AX | C01AR50 | C01ACNX |
+| C02 | Plain fusion | C02X | | |
+| C13 | RP-Gate | C13X | C13R50 | C13CNX |
+| C16 | Whole-face mask | C16X | | |
+| C23 | Uniform map | C23X | C23R50 | C23CNX |
 
-- 실행 이름: `E3_<코드>X_FFc23_s<시드>`(Xception), `E8_<코드>_FFc23_s<시드>`(C01AX, ResNet-50, ConvNeXt-T), C01A는 `S1_C01A_FFc23_s<시드>`.
-- ConvNeXt-T는 학습률 5×10⁻⁵를 씁니다(`configs/conditions/*CNX.yaml`).
+- Run names: `E3_<code>_FFc23_s<seed>` (Xception, except C01AX) and `E8_<code>_FFc23_s<seed>` (C01AX, ResNet-50, ConvNeXt-T).
+- ConvNeXt-T uses a learning rate of 5×10⁻⁵ (`configs/conditions/*CNX.yaml`); with the shared rate, its baseline did not
+  fit the training data. The failed first runs are in `runs_failed/`.
 
-## 부위 마스크(사전정보) 설정
+## Region Mask Settings
 
-`configs/conditions/C13.yaml`의 `data.prior`가 마스크를 정합니다.
+`data.prior` in `configs/conditions/C13.yaml` defines the masks.
 
-| 키 | 뜻 | C13 값 |
+| Key | Meaning | RP-Gate value |
 |---|---|---|
-| `kind` | 부위 구성. BO = 경계 밴드+기관(눈·코·입)+피부, B = 밴드만, F = 얼굴 전체 | BO |
-| `boundary` | B-T = 평균 얼굴 템플릿, B1 = 프레임별 랜드마크, B-U = 균일 | B-T |
-| `band` | 경계 밴드 위치: 얼굴 윤곽에서 안쪽 16 px부터 바깥 8 px까지(o = −4, d = 12) | o −4, d 12 |
-| `r` | 눈·코·입 영역을 넓히는 픽셀 수 | 10 |
-| `sigma` | 마스크 경계를 부드럽게 하는 가우시안 σ | 4 |
-| `out_size` | 저장 해상도. 모델 안에서 32×32로 줄여 씀 | 64 |
+| `kind` | Region composition. BO = boundary band + organs (eyes, nose, mouth) + skin, B = band only, F = whole face | BO |
+| `boundary` | B-T = mean-face template, B1 = per-frame landmarks, B-U = uniform | B-T |
+| `band` | Position of the boundary band: from 16 px inside to 8 px outside the face contour (o = −4, d = 12) | o −4, d 12 |
+| `r` | Dilation of the eye, nose, and mouth regions in pixels | 10 |
+| `sigma` | Gaussian σ that softens the mask boundaries | 4 |
+| `out_size` | Stored resolution; resized to 32×32 inside the model | 64 |

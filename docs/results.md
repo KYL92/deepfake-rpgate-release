@@ -1,102 +1,117 @@
-# 실험 결과
+# Results
 
-모든 값은 FF++ c23으로 학습하고 FF++ 검증 AUC가 가장 높은 시점의 모델로 잰 **프레임 단위 AUC**입니다.
-시드 3개의 평균이며, 원자료는 `results/summary/`와 `runs/*/scores/`에 있습니다.
+Unless stated otherwise, all values are **frame-level AUCs** of models trained on FF++ c23 and evaluated at the
+checkpoint with the highest FF++ validation AUC (validation selection), averaged over three seeds. The raw data are in
+`results/summary/` and `runs/*/scores/`.
 
-## 1. 전체 조건 비교
+## 1. EfficientNet-B4 Configurations
 
-| 코드 | 적용 방법 | Celeb-DF v2 | Δ | FaceShifter | Δ | FF++ |
-|:-:|:--|:-:|:-:|:-:|:-:|:-:|
-| C01 | 기준 모델(RGB만) | 0.704 ± 0.016 | – | 0.609 ± 0.012 | – | 0.982 |
-| C05 | 기관 마스크를 RGB 특징에 곱함(선행 방식 재현) | 0.690 ± 0.030 | −0.014 | 0.542 ± 0.028 | −0.066 | 0.974 |
-| C02 | HF 스트림만 추가 | 0.724 ± 0.046 | +0.019 | 0.620 ± 0.035 | +0.012 | 0.979 |
-| C23 | 균일 마스크 | 0.754 ± 0.013 | +0.049 | 0.675 ± 0.010 | +0.067 | 0.984 |
-| C16 | 얼굴 전체 마스크 | 0.759 ± 0.006 | +0.055 | 0.666 ± 0.035 | +0.057 | 0.983 |
-| C14 | 경계 밴드 마스크 | 0.730 ± 0.030 | +0.026 | 0.657 ± 0.038 | +0.048 | 0.981 |
-| **C13** | **5개 부위 마스크(RP-Gate)** | **0.741 ± 0.020** | **+0.037** | **0.651 ± 0.019** | **+0.043** | **0.983** |
-| C13L | 5개 부위, 프레임별 랜드마크 | 0.731 ± 0.011 | +0.027 | 0.659 ± 0.027 | +0.050 | 0.982 |
-| C13IB | 5개 부위 + 확신도 가중 | 0.742 ± 0.002 | +0.038 | 0.657 ± 0.018 | +0.049 | 0.983 |
-| C17 | 5개 부위, MIL 손실 제거 | 0.740 ± 0.035 | +0.036 | 0.657 ± 0.023 | +0.048 | 0.982 |
-| C19 | 5개 부위 + 마스크 감독 | 0.720 ± 0.012 | +0.016 | 0.667 ± 0.013 | +0.059 | 0.983 |
+| Model (code) | CDF-v2 | Δ | FaceShifter | Δ | FF++ |
+|:--|:-:|:-:|:-:|:-:|:-:|
+| RGB baseline (C01) | 0.704 ± 0.016 | – | 0.609 ± 0.012 | – | 0.982 |
+| Auxiliary-loss control (C01A) | 0.732 ± 0.003 | +0.028 | 0.660 ± 0.039 | +0.051 | 0.982 |
+| Organ attention (C05) | 0.690 ± 0.030 | −0.014 | 0.542 ± 0.028 | −0.066 | 0.974 |
+| Plain fusion (C02) | 0.724 ± 0.046 | +0.019 | 0.620 ± 0.035 | +0.012 | 0.979 |
+| Uniform map (C23) | 0.754 ± 0.013 | +0.049 | 0.675 ± 0.010 | +0.067 | 0.984 |
+| Whole-face mask (C16) | 0.759 ± 0.006 | +0.055 | 0.666 ± 0.035 | +0.057 | 0.983 |
+| Boundary-only (C14) | 0.730 ± 0.030 | +0.026 | 0.657 ± 0.038 | +0.048 | 0.981 |
+| **RP-Gate (C13)** | **0.741 ± 0.020** | **+0.037** | **0.651 ± 0.019** | **+0.043** | **0.983** |
+| Per-frame landmarks (C13L) | 0.731 ± 0.011 | +0.027 | 0.659 ± 0.027 | +0.050 | 0.982 |
+| Confidence gate (C13IB) | 0.742 ± 0.002 | +0.038 | 0.657 ± 0.018 | +0.049 | 0.983 |
+| Without region MIL (C17) | 0.740 ± 0.035 | +0.036 | 0.657 ± 0.023 | +0.048 | 0.982 |
+| Mask-label supervision (C19) | 0.720 ± 0.012 | +0.016 | 0.667 ± 0.013 | +0.059 | 0.983 |
 
-Δ는 C01 대비 평균 차이이며 검정한 값이 아닙니다. 다시 만들기: `python scripts/table_comparison.py`.
+Δ is the mean difference from the RGB baseline and is descriptive (not tested). Regenerate with
+`python scripts/table_comparison.py`; the auxiliary-loss control is in `results/summary/journal_condition_means.csv`.
 
-## 2. 통계 검정 (계층적 부트스트랩)
+## 2. Statistical Tests (Hierarchical Bootstrap)
 
-시드와 테스트 영상을 함께 다시 뽑는 계층적 부트스트랩(2,000회)으로 차이의 95% 신뢰구간과 p값을 구했습니다.
-실험 전에 정한 1차 비교 4개에는 Holm 보정을 적용했습니다(`results/summary/stats_primary.csv`).
+Differences between two models are estimated with a paired two-level hierarchical bootstrap that resamples seeds and,
+within each seed, test videos (2,000 resamples). The four pre-registered primary comparisons are Holm-adjusted
+(`results/summary/stats_primary.csv`).
 
-| 비교 | 뜻 | Celeb-DF v2 ΔAUC [95% CI] | Holm 보정 p |
+| Comparison | CDF-v2 ΔAUC [95% CI] | Holm-adjusted p |
+|---|:-:|:-:|
+| RP-Gate vs. RGB baseline | +0.037 [+0.009, +0.067] | 0.028 |
+| RP-Gate vs. boundary-only | +0.011 [−0.022, +0.058] | 0.898 |
+| RP-Gate vs. whole-face mask | −0.018 [−0.044, +0.009] | 0.603 |
+| RP-Gate vs. uniform map | −0.012 [−0.045, +0.017] | 0.898 |
+
+RP-Gate also exceeded the RGB baseline on FaceShifter (+0.043, unadjusted p = 0.012) and did not differ from it on FF++.
+None of the remaining comparisons (without region MIL, plain fusion, per-frame landmarks, confidence gate, mask-label
+supervision) was significant (`stats_secondary.csv`). The auxiliary-loss comparisons were added after the main results
+(post hoc, unadjusted): auxiliary-loss control vs. RGB baseline +0.028 [+0.006, +0.051], p = 0.019; RP-Gate vs.
+auxiliary-loss control +0.009, p = 0.46 (`stats_journal_aux.csv`).
+
+## 3. Leave-One-Manipulation-Out (LOMO)
+
+One of the four FF++ manipulations is held out from training and used for evaluation. Each cell reports
+RGB baseline → RP-Gate.
+
+| Held-out manipulation | Type | AUC on held-out manipulation | CDF-v2 AUC |
 |---|---|:-:|:-:|
-| P1 C13 − C01 | RP-Gate 대 기준 | +0.037 [+0.009, +0.067] | 0.028 |
-| P2 C13 − C14 | 5개 부위 대 밴드만 | +0.011 | 0.898 |
-| P3 C13 − C16 | 5개 부위 대 얼굴 전체 | −0.018 | 0.603 |
-| P4 C13 − C23 | 5개 부위 대 균일 | −0.012 | 0.898 |
+| Deepfakes | Face swap (autoencoder) | 0.852 → 0.866 | 0.680 → 0.686 |
+| Face2Face | Face reenactment (graphics) | 0.728 → 0.733 | 0.730 → 0.725 |
+| FaceSwap | Face swap (graphics) | 0.537 → 0.578 | 0.693 → 0.712 |
+| NeuralTextures | Face reenactment (neural textures) | 0.622 → 0.623 | 0.689 → 0.753 |
 
-C13 대 C01은 FaceShifter에서도 +0.043(보정 전 p = 0.012)이었고, FF++에서는 차이가 없었습니다.
-나머지 비교(C17, C02, C13L, C13IB, C19)도 모두 유의하지 않았습니다(`stats_secondary.csv`).
+The mean gain on the held-out manipulation over the four folds was +0.015 and not significant (95% CI [−0.007, +0.038]);
+the improvement is therefore cross-dataset rather than cross-manipulation.
 
-## 3. 제외 조작 교차 검증 (LOMO)
+## 4. Test-Time Interventions (RP-Gate, CDF-v2, Mean of Three Seeds)
 
-FF++ 조작 4종 중 1종을 학습에서 빼고, 뺀 조작에서 평가했습니다. 각 칸은 C01 → C13입니다.
+The trained model is left unchanged; a pathway is disabled or part of the input is removed at test time only
+(`results/summary/region_deltas.csv`).
 
-| 뺀 조작 | 조작 유형 | 뺀 조작 AUC | Celeb-DF v2 AUC |
-|---|---|:-:|:-:|
-| Deepfakes | 얼굴 교체(오토인코더) | 0.852 → 0.866 | 0.680 → 0.686 |
-| Face2Face | 표정 재연(그래픽스) | 0.728 → 0.733 | 0.730 → 0.725 |
-| FaceSwap | 얼굴 교체(그래픽스) | 0.537 → 0.578 | 0.693 → 0.712 |
-| NeuralTextures | 표정 재연(신경 텍스처) | 0.622 → 0.623 | 0.689 → 0.753 |
-
-뺀 조작에 대한 4종 평균 이득은 +0.015로 유의하지 않았습니다(95% CI [−0.007, +0.038]).
-
-## 4. 학습된 모델에 대한 개입 실험 (C13, Celeb-DF v2, 시드 3개 평균)
-
-모델은 그대로 두고 테스트할 때만 경로를 끄거나 입력 일부를 지운 뒤 AUC 변화를 쟀습니다(`results/summary/region_deltas.csv`).
-
-| 개입 | ΔAUC | 해석 |
+| Intervention | ΔAUC | Interpretation |
 |---|:-:|---|
-| HF 스트림 전체 끄기 | −0.005 | 고주파 경로의 기여가 작다 |
-| 부위 하나씩 끄기(밴드·눈·코·입·피부) | −0.004 ~ 0.000 | 어느 부위도 크게 쓰이지 않는다 |
-| 평균 얼굴 마스크를 균일 마스크로 바꾸기 | −0.003 | 마스크 모양에 거의 의존하지 않는다 |
-| 입력의 입 부위 흐리기 | −0.126 | 판단이 RGB의 입 주변 내용에 크게 기댄다 |
-| 입력의 피부·밴드·눈 흐리기 | −0.034 / −0.029 / −0.025 | |
+| Region weights of all regions set to zero (HF stream off) | −0.005 | The HF pathway contributes little |
+| Region weights of a single region set to zero (band, eyes, nose, mouth, skin) | −0.004 to 0.000 | No region is used substantially |
+| Template masks replaced by a uniform map | −0.003 | The mask shape barely matters |
+| Mouth region of the input blurred | −0.126 | The decision relies on RGB content around the mouth |
+| Skin / band / eye region of the input blurred | −0.034 / −0.029 / −0.025 | |
 
-또 HF 보조 헤드 혼자의 Celeb-DF v2 AUC는 0.553(시드 0)으로, RGB 보조 헤드(0.721)보다 훨씬 낮았습니다.
-즉 고주파 갈래 자체가 아직 약하고, 부위 마스크가 효과를 낼 여지가 작았습니다.
+The standalone HF auxiliary head reached a CDF-v2 AUC of 0.553 (seed 0), far below the RGB auxiliary head (0.721);
+the HF stream itself is weak, which leaves little room for the region masks to act.
 
-## 5. 저널 원고의 추가 실험
+## 5. Additional Backbones
 
-### 5.1 백본별 Celeb-DF v2 프레임 AUC (시드 3개 평균 ± 표준편차)
+### 5.1 CDF-v2 Frame AUC per Backbone (Mean ± SD over Three Seeds)
 
-| 백본 | RGB baseline (C01) | Auxiliary-loss control (C01A) | RP-Gate (C13) | Uniform map (C23) |
+| Backbone | RGB baseline | Auxiliary-loss control | RP-Gate | Uniform map |
 |:--|:-:|:-:|:-:|:-:|
 | EfficientNet-B4 | 0.704 ± 0.016 | 0.732 ± 0.003 | 0.741 ± 0.020 | 0.754 ± 0.013 |
 | Xception | 0.701 ± 0.037 | 0.704 ± 0.019 | 0.704 ± 0.013 | 0.700 ± 0.017 |
 | ResNet-50 | 0.690 ± 0.031 | 0.692 ± 0.021 | 0.732 ± 0.024 | 0.712 ± 0.033 |
 | ConvNeXt-T | 0.733 ± 0.017 | 0.722 ± 0.017 | 0.750 ± 0.015 | 0.745 ± 0.008 |
 
-- 어느 백본에서도 5개 부위 마스크(C13)가 균일 마스크(C23)보다 낫지 않았습니다(차이 −0.012 ~ +0.020, Holm 보정 p ≥ 0.77).
-- 기준 대비 향상은 EfficientNet-B4에서만 유의했습니다. ResNet-50과 ConvNeXt-T에서는 보조 손실만으로는 향상이 없었고,
-  HF 스트림을 함께 학습한 C13이 보조 손실 대조군보다 높았습니다(ResNet-50 +0.040, Holm 보정 p = 0.002).
-- 전체 표: `results/summary/journal_condition_means.csv`, 검정: `results/summary/stats_journal_*.csv`.
+- On no backbone did the five-region layout outperform the uniform map (differences from −0.012 to +0.020, all
+  Holm-adjusted p ≥ 0.77).
+- The gain over the baseline was significant only on EfficientNet-B4. On ResNet-50 and ConvNeXt-T, the auxiliary loss
+  alone yielded no improvement, whereas RP-Gate exceeded the auxiliary-loss control (ResNet-50: +0.040, Holm-adjusted
+  p = 0.002).
+- Full tables: `results/summary/journal_condition_means.csv`; tests: `results/summary/stats_journal_*.csv`.
 
-### 5.2 체크포인트 선택 규칙의 영향 (Celeb-DF v2)
+### 5.2 Effect of the Checkpoint-Selection Protocol (CDF-v2)
 
-| 백본 (실행 수) | 오라클 선택의 부풀림 | 향상: 검증 선택 | 향상: 체크포인트 평균 | 향상: 오라클 선택 |
+| Backbone (runs) | Optimism of oracle selection | Gain: validation | Gain: checkpoint average | Gain: oracle |
 |:--|:-:|:-:|:-:|:-:|
 | EfficientNet-B4 (36) | 0.051 | +0.037 | +0.019 | +0.007 |
 | Xception (18) | 0.042 | +0.003 | +0.007 | +0.007 |
 | ResNet-50 (12) | 0.049 | +0.042 | +0.017 | +0.022 |
 | ConvNeXt-T (12) | 0.038 | +0.017 | +0.010 | −0.004 |
 
-- 오라클 선택: 19번의 테스트 평가 중 가장 높은 AUC를 고르는 방식(DeepfakeBench 공개 코드의 방식). 부풀림은 오라클 선택과 검증 선택의 평균 차이입니다.
-- 향상: RP-Gate − 기준 모델. 선택 규칙에 따라 가장 좋은 모델도 네 백본 모두에서 바뀌었습니다.
-- 원본: `results/summary/journal_protocol.csv`.
+- Oracle selection: the highest of the 19 test AUCs, which corresponds to the practice of the public DeepfakeBench code.
+  Optimism: mean difference between oracle selection and validation selection. Checkpoint average: mean test AUC over
+  the 19 checkpoints.
+- Gain: RP-Gate minus RGB baseline. The best-performing model changed with the selection protocol on all four backbones.
+- Source: `results/summary/journal_protocol.csv`.
 
-## 6. 결론
+## 6. Conclusions
 
-- 이중 스트림 학습으로 교차 데이터셋 성능은 올랐지만, 그 원인이 부위 마스크라는 증거는 없습니다.
-  EfficientNet-B4에서는 향상의 대부분이 밀집 보조 손실에서 왔고, 원천은 백본에 따라 달랐습니다.
-- 교차 데이터셋 결과를 보고할 때는 체크포인트 선택 규칙을 밝히고, 오라클 선택 결과는 그렇게 표시해야 합니다.
-- 남은 과제는 고주파 갈래 자체의 판별력을 키우는 것(더 큰 HF 네트워크, 학습형 고주파 필터 등)입니다.
-- 자세한 분석: [research_notes/09_analysis_report.md](research_notes/09_analysis_report.md)
+- Two-stream training improved cross-dataset performance, but there is no evidence that the region masks are
+  responsible. On EfficientNet-B4, most of the gain came from the dense auxiliary loss, and its source depended on the
+  backbone.
+- Cross-dataset results should state the checkpoint-selection protocol and label oracle-selected results as such.
+- An open problem is a stronger HF stream (a larger HF network or learned high-pass filters).
+- Detailed analysis: [research_notes/09_analysis_report.md](research_notes/09_analysis_report.md)

@@ -1,214 +1,216 @@
-# 08. 첫 실행 고장 점검 보고: 신뢰도 게이트 폐쇄와 고주파(HF) 경로 소멸
+# 08. First-Run Fault Report: Confidence-Gate Closure and Collapse of the High-Frequency (HF) Path
 
-작성: 2026-10-18 18:00 KST (실험 관리 단계, 07 §7 "첫 실행 종료 시 고장 점검만 한다"의 결과). 대상: `S1_C13_FFc23_s0`(16:06–17:15), 보조 증거 `S1_C14_FFc23_s0`(17:15 시작, 17:35 중단).
+*English translation of the original Korean research note; numbers and section numbering are unchanged.*
 
-**한 줄 요약**: 첫 실행은 학습·평가 자체는 정상이었지만(검증 frame AUC 0.985, CDF-v2 0.735), 제안 기제가 **작동하지 않은 채** 끝났다. 보조 헤드의 확신도 c가 학습 초기에 1로 포화해 게이트 (1−c)⊙P̃_k가 닫혔고(평균 0.002), 게이트 뒤의 영역별 HF 투영 φ_k와 HF 꼬리(tail)는 Adam의 결합형 L2 감쇠 때문에 **가중치가 정확히 0**이 되었다. 그 결과 어떤 영역을 차단하든, prior를 다른 프레임·균일 prior로 바꾸든 AUC가 소수점 넷째 자리까지 같다(ΔAUC = 0.0000). 진행 중이던 C14 s0에서도 같은 소멸이 진행 중이어서 **대기열을 17:35에 일시정지**했다. 게이트와 무관한 실행(C05 3시드, C1 LOMO 12회)은 먼저 돌리고, 고친 형태의 1 epoch 파일럿 3종(§5)으로 원인을 분리했다. 권고(§6): C13의 게이트를 **영역 게이트 G_k = P̃_k**(06의 C9′ 형)로 바꾸고, backbone 밖 모듈의 L2 감쇠를 0으로 두어(`weight_decay_aux: 0`) 나머지 Tier 1을 재개한다. 구 (1−c) 형은 게이트 ablation으로 남긴다.
+Written: 2026-10-18 18:00 KST (experiment-management stage; the outcome of 07 §7, "When the first run finishes, only a fault check is performed"). Subject: `S1_C13_FFc23_s0` (16:06–17:15); supporting evidence: `S1_C14_FFc23_s0` (started 17:15, stopped 17:35).
 
-## 0. 용어
+**One-line summary**: Training and evaluation in the first run were themselves normal (validation frame AUC 0.985, CDF-v2 (Celeb-DF v2) 0.735), but the run ended with the mechanism of RP-Gate (C13) **not functioning**. The confidence c of the auxiliary head saturated to 1 early in training, so the gate (1−c)⊙P̃_k closed (mean 0.002), and the region-wise HF projection φ_k and the HF tail behind the gate had their **weights driven exactly to 0** by Adam's coupled L2 decay. As a result, the AUC is identical to the fourth decimal place no matter which region is knocked out, and no matter whether the prior is replaced with that of another frame or with a uniform prior (ΔAUC = 0.0000). The same collapse was under way in the running C14 s0, so **the queue was paused at 17:35**. Runs unaffected by the gate (C05, 3 seeds; C1 LOMO, 12 runs) were run first, and three 1-epoch pilots of corrected forms (§5) were used to isolate the cause. Recommendation (§6): change the gate of C13 to the **region gate G_k = P̃_k** (the C9′ form of 06), set the L2 decay of the modules outside the backbone to 0 (`weight_decay_aux: 0`), and resume the rest of Tier 1. The old (1−c) form is kept as a gate ablation.
 
-| 기호·약어 | 뜻 |
+## 0. Terminology
+
+| Symbol / abbreviation | Meaning |
 |---|---|
-| c, (1−c) | 보조(dense) 헤드의 위치별 최대 클래스 확률(확신도)과 그 보수(불확실도). 06 §3의 정보 차단(IB) 게이트 재료 |
-| G_k | 채널 k의 게이트. 구 C13: (1−c)⊙P̃_k. 권고안: P̃_k |
-| P̃_k | 영역 k(밴드·눈·코·입·피부)의 부드러운 prior 지도(합 ≤ 1, 템플릿 배치) |
-| φ_k | 영역별 HF 특징 투영(1×1 합성곱 56→56K). 게이트 뒤에서 Σ_k G_k⊙φ_k(h)로 RGB 특징 f8에 더해짐 |
-| tail | 융합 특징(f8 + HF 항)을 2단 합성곱으로 줄여 분류기에 넣는 HF 쪽 꼬리망 |
-| g_rgb | EfficientNet-B4 마지막 특징의 전역 평균(1,792차원). 분류기 입력의 RGB 쪽 |
-| Adam 결합형 L2(weight decay) | DeepfakeBench 레시피의 `Adam(weight_decay=5e-4)`: 감쇠항 wd·w를 gradient에 더한 뒤 Adam이 정규화하므로, 과제 gradient가 거의 없는 가중치는 크기와 무관하게 매 스텝 약 lr(2×10⁻⁴)씩 0을 향해 움직인다 |
-| wd_aux | 새로 넣은 옵션 `train.optimizer.weight_decay_aux`: backbone 밖 모듈(HF 가지, φ_k, tail, 보조 헤드, 융합 분류기)에만 적용하는 L2 계수. 미지정이면 종전과 같음(C1·R0는 영향 없음) |
-| knockout(영역 차단) | 테스트 시 G_k = 0으로 두고 AUC를 재는 분석(06 §6.2 (1)). 구현은 φ_k 출력의 k번째 블록을 0으로 두는 forward hook(`src/interpret.py`) |
-| swap(prior 교체) | B-R = 다른 프레임의 영역 prior, B-U = 균일 1/K prior를 넣고 AUC를 재는 분석 |
-| IB 게이트 / P 게이트 | (1−c)⊙P̃_k / P̃_k. 06 조건표의 C13 / C9′ |
-| mean19 | 19개 평가 시점의 테스트 AUC 평균(05 §6의 보조 지표). 05 권고대로 켜야 했으나 Tier 1 착수 시 빠뜨렸고 17:30에 켬(§7) |
+| c, (1−c) | The per-location maximum class probability (confidence) of the auxiliary (dense) head and its complement (uncertainty). The ingredient of the information-bottleneck (IB) gate in 06 §3 |
+| G_k | Gate of channel k. Old C13: (1−c)⊙P̃_k. Recommended option: P̃_k |
+| P̃_k | Soft prior map of region k (band, eyes, nose, mouth, skin) (sum ≤ 1, template layout) |
+| φ_k | Region-wise HF feature projection (1×1 convolution, 56→56K). Behind the gate, Σ_k G_k⊙φ_k(h) is added to the RGB feature f8 |
+| tail | The HF-side tail network that reduces the fused feature (f8 + HF term) with two convolution stages and feeds it to the classifier |
+| g_rgb | Global average of the last EfficientNet-B4 feature (1,792 dimensions). The RGB side of the classifier input |
+| Adam coupled L2 (weight decay) | `Adam(weight_decay=5e-4)` of the DeepfakeBench recipe: the decay term wd·w is added to the gradient and then normalized by Adam, so a weight with almost no task gradient moves toward 0 by about lr (2×10⁻⁴) per step regardless of its magnitude |
+| wd_aux | The newly added option `train.optimizer.weight_decay_aux`: an L2 coefficient applied only to the modules outside the backbone (HF branch, φ_k, tail, auxiliary head, fusion classifier). If unspecified, behavior is unchanged (no effect on C1 and R0) |
+| knockout (region knockout) | An analysis that sets G_k = 0 at test time and measures the AUC (06 §6.2 (1)). Implemented as a forward hook that zeroes the k-th block of the φ_k output (`src/interpret.py`) |
+| swap (prior swap) | An analysis that feeds B-R = the region prior of another frame, or B-U = a uniform 1/K prior, and measures the AUC |
+| IB gate / P gate | (1−c)⊙P̃_k / P̃_k. C13 / C9′ in the condition table of 06 |
+| mean19 | Mean test AUC over the 19 evaluation checkpoints (the auxiliary metric of 05 §6). Per the recommendation of 05 it should have been enabled, but it was omitted at the start of Tier 1 and turned on at 17:30 (§7) |
 
-## 1. 실행 자체는 정상이었다
+## 1. The Run Itself Was Normal
 
-| 항목 | S1_C13_FFc23_s0 | 비고 |
+| Item | S1_C13_FFc23_s0 | Note |
 |---|---|---|
-| 학습 | 115,086 프레임·1,440 고유 video_id(실제 영상 3,600 = 원본 720 + 조작 4종 × 720), 3,596 반복/epoch × 10, 35,940 반복 | 사전 등록 레시피 |
-| 손실 | 총 3.91 → 0.48 (global 0.72 → 0.05, dense 1.91 → 0.04, 영역 MIL(RGB) 0.52 → 0.03, **영역 MIL(HF) 0.76 → 0.36**) | HF 쪽만 거의 안 내려감 |
-| 검증 frame AUC(19시점) | 0.978–0.985, 최고 시점 17(ep 9 전반) 0.9848 | NaN·발산 없음 |
-| 테스트 A_val | FF++ 4종 0.980 / FSh 0.621 / CDF-v2 0.735 (video 0.989 / 0.625 / 0.787) | C1 3시드 평균 0.982 / 0.609 / 0.704 |
-| 자원 | 1.12 GPU-h, 예약 5.07 GiB, 306 img/s, 로더 대기 5.7 %, OOM 0 | 예산 안 |
+| Training | 115,086 frames, 1,440 unique video_ids (3,600 actual videos = 720 originals + 4 manipulations × 720), 3,596 iterations/epoch × 10, 35,940 iterations | Pre-registered recipe |
+| Loss | Total 3.91 → 0.48 (global 0.72 → 0.05, dense 1.91 → 0.04, region MIL (multiple-instance learning) (RGB) 0.52 → 0.03, **region MIL (HF) 0.76 → 0.36**) | Only the HF side barely decreases |
+| Validation frame AUC (19 checkpoints) | 0.978–0.985; best at checkpoint 17 (first half of ep 9) 0.9848 | No NaN or divergence |
+| Test A_val | FF++ (FaceForensics++) 4 types 0.980 / FSh (FaceShifter) 0.621 / CDF-v2 0.735 (video 0.989 / 0.625 / 0.787) | C1 (RGB baseline), mean of 3 seeds 0.982 / 0.609 / 0.704 |
+| Resources | 1.12 GPU-h, 5.07 GiB reserved, 306 img/s, loader wait 5.7 %, 0 OOM | Within budget |
 
-CDF-v2 +3 pt는 한 시드의 수치이며 가설 검정에 쓰지 않는다(§3의 해석: 이 이득은 HF 기제가 아니라 보조 손실에서 왔을 수밖에 없다).
+The CDF-v2 gain of +3 pt is a single-seed number and is not used for hypothesis testing (interpretation in §3: this gain can only have come from the auxiliary loss, not from the HF mechanism).
 
-## 2. 발견: 기제가 꺼져 있다
+## 2. Finding: The Mechanism Is Switched Off
 
-### 2.1 차단·교체에 반응이 없다 (테스트 부분집합, 조작별 6영상 × 4프레임)
+### 2.1 No Response to Knockout or Swap (Test Subset, 6 Videos × 4 Frames per Manipulation)
 
-| 평가 | 기본 | 밴드 차단 | 눈 차단 | 코 차단 | 입 차단 | 피부 차단 | B-R 교체 | B-U 교체 |
+| Evaluation | Default | Band knockout | Eyes knockout | Nose knockout | Mouth knockout | Skin knockout | B-R swap | B-U swap |
 |---|---|---|---|---|---|---|---|---|
 | FF++ test frame AUC | 0.9852 | 0.9852 | 0.9852 | 0.9852 | 0.9852 | 0.9852 | 0.9852 | 0.9852 |
 | CDF-v2 frame AUC | 0.8264 | 0.8264 | 0.8264 | 0.8264 | 0.8264 | 0.8264 | 0.8264 | 0.8264 |
 
-같은 부분집합에서 RGB 가림(영역 blur)은 AUC를 0.02–0.06 움직이므로(§2.5) 측정 도구는 정상이다. fp32로 다시 재도 로짓 변화는 **정확히 0**이었고, 게이트를 강제로 열어(G = P̃) 5영역을 모두 차단해도 0이었다 — HF 항 자체가 0이라는 뜻이다.
+On the same subset, RGB occlusion (region blur) moves the AUC by 0.02–0.06 (§2.5), so the measurement tool works. Re-measured in fp32, the logit change was **exactly 0**, and it was still 0 when the gate was forced open (G = P̃) and all five regions were knocked out — meaning that the HF term itself is 0.
 
-### 2.2 게이트가 닫혔다
+### 2.2 The Gate Closed
 
-| 측정 | 값 |
+| Measurement | Value |
 |---|---|
-| 학습 중 평균 G(TensorBoard `gate/mean_G`, 50반복마다) | 반복 0에서 0.0084 → 1/4 지점 0.0018 → 중반 0.0009 → 마지막 0.0021. `G > 0.5` 비율 0 |
-| CDF-v2 테스트 프레임 c 평균 / (1−c) 평균 / G 평균 | 0.918 / 0.082 / 0.006 (P̃ 평균 0.074이므로 게이트가 prior를 1/12로 줄임) |
-| 테스트 영역별 G 평균(FF++ 실제 / DF / F2F / FaceSwap / NT) | 밴드 0.003 / 0.016 / 0.008 / 0.006 / 0.010, 눈 0.001 / 0.007 / 0.004 / 0.003 / 0.004, 코·입 ≤ 0.003 |
+| Mean G during training (TensorBoard `gate/mean_G`, every 50 iterations) | 0.0084 at iteration 0 → 0.0018 at the 1/4 point → 0.0009 at midpoint → 0.0021 at the end. Fraction with `G > 0.5`: 0 |
+| CDF-v2 test frames: mean c / mean (1−c) / mean G | 0.918 / 0.082 / 0.006 (mean P̃ is 0.074, so the gate reduces the prior to 1/12) |
+| Test region-wise mean G (FF++ real / DF / F2F / FaceSwap / NT) | Band 0.003 / 0.016 / 0.008 / 0.006 / 0.010; eyes 0.001 / 0.007 / 0.004 / 0.003 / 0.004; nose and mouth ≤ 0.003 |
 
-dense CE가 영상 라벨로 보조 헤드를 학습시키므로 train에서 c → 1이 되는 것은 필연이다. SINet의 IB는 "앞 단계가 확신하지 못하는 곳"을 다음 단계로 넘기는 장치인데, FF++ train에서 RGB 헤드는 어디서나 확신하므로 넘길 곳이 없다.
+Because the dense CE trains the auxiliary head with the video label, c → 1 on train is inevitable. The IB of SINet is a device that passes "the places where the previous stage is not confident" on to the next stage, but on FF++ train the RGB head is confident everywhere, so there is nothing to pass on.
 
-### 2.3 게이트 뒤 가중치가 0이 됐다 (ckpt_best, 평균 |w|)
+### 2.3 The Weights Behind the Gate Became 0 (ckpt_best, Mean |w|)
 
-| 모듈 | 학습 후 | 초기화 직후 | 상태 |
+| Module | After training | Right after initialization | State |
 |---|---|---|---|
-| φ_k (`phi_k.weight`, 56→280) | **0.0000** | 0.067 | 소멸 |
-| tail 1단 (`tail.0.0.weight`) | **0.0000** | 0.022 | 소멸 → 꼬리 출력이 상수 |
-| 융합 분류기: tail 쪽 / g_rgb 쪽 | 0.0007 / 0.034 | 0.011 / 0.011 | 분류기가 RGB만 본다 |
-| HF 가지 마지막 블록 (`hf.blocks.3`) / 공유 φ (`hf.phi`) | 0.0072 / 0.025 | 0.024 / 0.067 | HF MIL 손실이 붙들어 둠(1/3 크기) |
-| HF 보조 헤드 (`hf_head`) | 0.082 | 0.058 | 학습됨(단독 손실) |
+| φ_k (`phi_k.weight`, 56→280) | **0.0000** | 0.067 | Collapsed |
+| tail stage 1 (`tail.0.0.weight`) | **0.0000** | 0.022 | Collapsed → tail output is constant |
+| Fusion classifier: tail side / g_rgb side | 0.0007 / 0.034 | 0.011 / 0.011 | The classifier sees only RGB |
+| Last block of the HF branch (`hf.blocks.3`) / shared φ (`hf.phi`) | 0.0072 / 0.025 | 0.024 / 0.067 | Held up by the HF MIL loss (1/3 the size) |
+| HF auxiliary head (`hf_head`) | 0.082 | 0.058 | Trained (by its own loss) |
 
-**C14 s0(밴드 1채널, 공유 φ)**에서도 같은 방향: tail 1단 |w| 0.0085(ep 0) → 0.0025(ep 2.5), `hf.phi` 0.047 → 0.029, `hf.blocks.3` 0.011 → 0.005. 소멸이 진행 중이었다.
+**C14 s0 (one-channel band, shared φ)** moves in the same direction: tail stage 1 |w| 0.0085 (ep 0) → 0.0025 (ep 2.5), `hf.phi` 0.047 → 0.029, `hf.blocks.3` 0.011 → 0.005. The collapse was in progress.
 
-### 2.4 결론: C13 ≡ C1 + 보조 손실
+### 2.4 Conclusion: C13 ≡ C1 + Auxiliary Loss
 
-HF 항이 0이므로 로짓은 g_rgb만의 함수다. 첫 실행의 C13은 "EfficientNet-B4 + dense CE + 영역 MIL(RGB 헤드) + (학습에만 쓰인) HF MIL"이지 RP-Gate가 아니다. P2–P4′(C13 대 C14·C16·C23)는 게이트·HF 사상이 모두 꺼진 채 영역 손실의 풀링 범위 차이만 비교하게 되므로 사전 등록된 질문(영역 분해·공간 prior의 효과)에 답할 수 없다.
+Since the HF term is 0, the logit is a function of g_rgb only. The C13 of the first run is "EfficientNet-B4 + dense CE + region MIL (RGB head) + HF MIL (used only in training)", not RP-Gate. P2–P4′ (C13 vs. C14, C16, C23) would compare only differences in the pooling extent of the region loss with both the gate and the HF mapping switched off, so they cannot answer the pre-registered questions (the effect of region decomposition and of the spatial prior).
 
-### 2.5 분석 도구 점검(참고)
+### 2.5 Check of the Analysis Tools (Reference)
 
-같은 부분집합에서 영역 blur 가림: C13 s0 FF++ 0.985 → 밴드 0.972·눈 0.921·코 0.961·입 0.931·피부 0.954; C1 s0 0.881 → 0.821·0.739·0.797·0.778·0.826. Grad-CAM 집중비(가짜, stride-8 탭): C13 밴드 1.19·눈 1.06·코 1.31·입 1.06·피부 1.11, C1 1.20·1.23·1.57·1.17·1.48. 도구는 작동하며 수치는 부분집합 점검용이다(해석 금지).
+Region-blur occlusion on the same subset: C13 s0 FF++ 0.985 → band 0.972, eyes 0.921, nose 0.961, mouth 0.931, skin 0.954; C1 s0 0.881 → 0.821, 0.739, 0.797, 0.778, 0.826. Grad-CAM concentration ratio (fake, stride-8 tap): C13 band 1.19, eyes 1.06, nose 1.31, mouth 1.06, skin 1.11; C1 1.20, 1.23, 1.57, 1.17, 1.48. The tools work, and the numbers are for subset checks only (not to be interpreted).
 
-## 3. 원인
+## 3. Causes
 
-1. **IB 게이트의 포화**: dense CE(λ_aux = 1)가 영상 라벨로 c를 1로 밀어 (1−c)가 train에서 ~0.01이 된다. 06 §3은 이 위험을 다루지 않았다(§4.1 가정 목록에 "c가 포화하지 않는다"는 가정이 빠져 있었다).
-2. **Adam 결합형 L2의 소멸 작용**: 게이트가 0.005 배로 줄인 gradient는 L2 항 wd·w보다 작다. Adam은 gradient 크기를 정규화하므로 이런 가중치는 매 스텝 ≈ lr = 2×10⁻⁴씩 0으로 가고, |w|/lr ≈ 0.07/2×10⁻⁴ ≈ 350 스텝(0.1 epoch) 뒤 정확히 0에 도달해 머문다. φ_k = 0이면 어떤 게이트 값이 와도 HF 항은 0이다(되돌릴 gradient도 0).
-3. **늦은 융합의 중복성**: g_rgb(1,792차원)만으로 train AUC 0.98이 나오므로 분류기가 tail 128차원을 쓸 이유가 없고, tail도 같은 이유로 감쇠한다. C14처럼 게이트가 덜 닫혀도(공유 φ, G 평균이 더 큼) 진행된다.
+1. **Saturation of the IB gate**: the dense CE (λ_aux = 1) pushes c to 1 with the video label, so (1−c) becomes ~0.01 on train. 06 §3 did not address this risk (the assumption list of §4.1 lacked the assumption "c does not saturate").
+2. **Collapsing effect of Adam coupled L2**: the gradient reduced by a factor of 0.005 by the gate is smaller than the L2 term wd·w. Because Adam normalizes gradient magnitude, such weights move toward 0 by ≈ lr = 2×10⁻⁴ per step and reach exactly 0 after |w|/lr ≈ 0.07/2×10⁻⁴ ≈ 350 steps (0.1 epoch), where they stay. With φ_k = 0, the HF term is 0 whatever the gate value (and the gradient that could restore it is also 0).
+3. **Redundancy of late fusion**: g_rgb (1,792 dimensions) alone gives a train AUC of 0.98, so the classifier has no reason to use the 128-dimensional tail, and the tail decays for the same reason. This proceeds even when the gate is less closed, as in C14 (shared φ, larger mean G).
 
-**왜 먼저 못 잡았나**: W0 스모크(300반복)에서 `gate/mean_G` 0.003이 기록됐지만 가중치 노름은 기록하지 않았고 아무도 그 값을 읽지 않았다. R0는 C1만 전체 길이로 학습했다. 이번부터 매 평가 시점에 `[w k] gate mean G … |w| {…}`를 로그에 찍고 `perf.json`에 `module_norms`를 남긴다.
+**Why it was not caught earlier**: in the W0 smoke test (300 iterations), `gate/mean_G` 0.003 was logged, but weight norms were not logged and nobody read that value. In R0, only C1 was trained to full length. From now on, `[w k] gate mean G … |w| {…}` is printed to the log at every evaluation checkpoint, and `module_norms` is saved in `perf.json`.
 
-## 4. Tier 1 조건별 영향
+## 4. Impact by Tier 1 Condition
 
-| 조건 | 게이트 / HF | 영향 | 처리 |
+| Condition | Gate / HF | Impact | Action |
 |---|---|---|---|
-| C13, C14, C16, C23, C13L, C17, C19 | (1−c)⊙P̃ 계열 | 게이트 폐쇄 + φ·tail 소멸 → HF 꺼짐 | 수정 후 재실행 |
-| C09p | P̃_k 게이트 | 게이트는 열려 있으나 L2 소멸 가능성(§5 P-wd5가 검증) | 수정 후 실행(권고안에서는 C13의 새 형태) |
-| C02 | 게이트 없음, f8 + h | tail·φ의 L2 소멸 가능성(중복성) | wd_aux 0으로 실행 |
-| C05 | RGB만, 특징 변조 | 새 모듈 없음 | **영향 없음 → 지금 실행 중** |
-| C01, C01 LOMO | RGB만 | 영향 없음 | **R0 재사용 / 지금 실행 중** |
+| C13, C14, C16, C23, C13L, C17, C19 | (1−c)⊙P̃ family | Gate closure + φ and tail collapse → HF off | Rerun after the fix |
+| C09p | P̃_k gate | Gate open, but L2 collapse possible (verified by P-wd5 in §5) | Run after the fix (under the recommendation, the new form of C13) |
+| C02 | No gate, f8 + h | Possible L2 collapse of tail and φ (redundancy) | Run with wd_aux 0 |
+| C05 | RGB only, feature modulation | No new modules | **No impact → running now** |
+| C01, C01 LOMO | RGB only | No impact | **Reuse R0 / running now** |
 
-## 5. 파일럿 P0-9: 원인 분리 (1 epoch, 전체 train, 19시점 대신 1시점 평가)
+## 5. Pilot P0-9: Isolating the Cause (1 Epoch, Full Train Set, 1 Evaluation Checkpoint Instead of 19)
 
-| 파일럿 | 설정 | 묻는 것 |
+| Pilot | Setting | Question |
 |---|---|---|
-| IB+wd0 | 구 C13 게이트 (1−c)⊙P̃_k, wd_aux = 0 | L2를 끄면 φ_k가 살아남는가? 게이트는 여전히 닫히는가? |
-| P+wd0 | P̃_k 게이트(C09p), wd_aux = 0 | 권고안: HF 항이 살아서 차단에 반응하는가? |
-| P+wd5 | P̃_k 게이트, 종전 L2 5e-4 | 게이트만 바꾸면 되는가, L2도 바꿔야 하는가? |
+| IB+wd0 | Old C13 gate (1−c)⊙P̃_k, wd_aux = 0 | Does φ_k survive when L2 is turned off? Does the gate still close? |
+| P+wd0 | P̃_k gate (C09p), wd_aux = 0 | Recommended option: does the HF term survive and respond to knockout? |
+| P+wd5 | P̃_k gate, previous L2 5e-4 | Is changing the gate enough, or must L2 also be changed? |
 
-### 5.1 결과 (17:37–18:05, 각 9–10분, 1 epoch = 3,596 반복)
+### 5.1 Results (17:37–18:05, 9–10 min each, 1 epoch = 3,596 iterations)
 
-| 파일럿 | 게이트 평균 G | φ_k |w| (초기 0.067) | tail |w| (초기 0.022) | HF MIL 손실(마지막) | val AUC | FF++ / FSh / CDF-v2 frame AUC |
+| Pilot | Mean gate G | φ_k |w| (initial 0.067) | tail |w| (initial 0.022) | HF MIL loss (last) | val AUC | FF++ / FSh / CDF-v2 frame AUC |
 |---|---|---|---|---|---|---|---|
-| IB+wd0 | 0.0043 (닫힘) | 0.0669 (초기값 유지) | 0.0201 (유지) | 0.444 | 0.9815 | 0.980 / 0.627 / 0.736 |
-| P+wd0 | 0.0744 (= P̃ 평균, 열림) | 0.0671 (유지, +0.0016) | 0.0201 (유지) | 0.444 | 0.9823 | 0.980 / 0.638 / 0.743 |
-| P+wd5 | 0.0744 (열림) | **0.0011 (소멸 중: 1/4 지점 0.004)** | 0.0060 (소멸 중) | 0.445 | 0.9822 | 0.980 / 0.628 / 0.743 |
-| (참고) 구 C13 s0, 10 epoch | 0.002 | 0.0000 | 0.0000 | 0.391 | 0.9848 | 0.980 / 0.621 / 0.735 |
+| IB+wd0 | 0.0043 (closed) | 0.0669 (initial value kept) | 0.0201 (kept) | 0.444 | 0.9815 | 0.980 / 0.627 / 0.736 |
+| P+wd0 | 0.0744 (= mean P̃, open) | 0.0671 (kept, +0.0016) | 0.0201 (kept) | 0.444 | 0.9823 | 0.980 / 0.638 / 0.743 |
+| P+wd5 | 0.0744 (open) | **0.0011 (collapsing: 0.004 at the 1/4 point)** | 0.0060 (collapsing) | 0.445 | 0.9822 | 0.980 / 0.628 / 0.743 |
+| (Reference) old C13 s0, 10 epochs | 0.002 | 0.0000 | 0.0000 | 0.391 | 0.9848 | 0.980 / 0.621 / 0.735 |
 
-읽는 법: (i) L2를 끄면(wd0) 가중치는 살아남고, 켜면(wd5) 게이트가 열려 있어도 1 epoch 안에 φ_k가 1/60로 줄어든다 → **L2 수정은 필수**. (ii) 게이트를 P̃로 두면 평균 G가 0.004 → 0.074로 열린다. (iii) 그러나 세 파일럿의 HF MIL 손실 궤적이 소수 넷째 자리까지 같고(0.600 → 0.444) φ_k가 거의 움직이지 않는다: 융합 경로(f8 + HF 항 → tail → 분류기)가 HF 가지에 주는 gradient가 게이트와 무관하게 무시할 만큼 작다. RGB f8(|평균| 3.3)에 HF 항(≈ 0.05–0.1)을 더한 뒤 tail의 BN이 정규화하므로 tail 특징의 97 % 이상이 RGB이고, 분류기는 g_rgb로 이미 충분해 tail을 쓸 이유가 없다 → **늦은 융합의 중복성(§3-3)이 남는 문제**. 1 epoch 모델의 영역 차단 반응(§5.2)으로 확인한다.
+How to read: (i) With L2 off (wd0) the weights survive; with L2 on (wd5), φ_k shrinks to 1/60 within 1 epoch even though the gate is open → **the L2 fix is required**. (ii) With the gate set to P̃, the mean G opens from 0.004 to 0.074. (iii) However, the HF MIL loss trajectories of the three pilots are identical to the fourth decimal place (0.600 → 0.444), and φ_k barely moves: the gradient that the fusion path (f8 + HF term → tail → classifier) gives the HF branch is negligibly small regardless of the gate. The HF term (≈ 0.05–0.1) is added to the RGB f8 (|mean| 3.3) and then normalized by the BN of the tail, so more than 97 % of the tail feature is RGB, and the classifier, already sufficient with g_rgb, has no reason to use the tail → **the redundancy of late fusion (§3-3) is the remaining problem**. This is checked by the region-knockout response of the 1-epoch models (§5.2).
 
-### 5.2 파일럿 체크포인트의 영역 차단·prior 교체 (조작별 30영상 × 8프레임)
+### 5.2 Region Knockout and Prior Swap on the Pilot Checkpoints (30 Videos × 8 Frames per Manipulation)
 
-ΔAUC = 개입 − 기본(frame AUC). 기본 AUC: IB+wd0 CDF 0.827 / FF++ 0.982, P+wd0 0.813 / 0.982, P+wd5 0.822 / 0.981.
+ΔAUC = intervention − default (frame AUC). Default AUC: IB+wd0 CDF 0.827 / FF++ 0.982, P+wd0 0.813 / 0.982, P+wd5 0.822 / 0.981.
 
-| 파일럿 | 평가 | 밴드 차단 | 눈 차단 | 코 차단 | 입 차단 | 피부 차단 | B-R 교체 | B-U 교체 |
+| Pilot | Evaluation | Band knockout | Eyes knockout | Nose knockout | Mouth knockout | Skin knockout | B-R swap | B-U swap |
 |---|---|---|---|---|---|---|---|---|
 | IB+wd0 | CDF-v2 | +0.0001 | 0.0000 | 0.0000 | 0.0000 | +0.0001 | 0.0000 | +0.0003 |
-| IB+wd0 | FF++ 4종 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | +0.0001 |
+| IB+wd0 | FF++ 4 types | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | +0.0001 |
 | P+wd0 | CDF-v2 | 0.0000 | +0.0001 | 0.0000 | −0.0005 | +0.0003 | −0.0004 | **−0.0043** |
-| P+wd0 | FF++ 4종 | 0.0000 | 0.0000 | +0.0001 | +0.0001 | 0.0000 | 0.0000 | −0.0003 |
+| P+wd0 | FF++ 4 types | 0.0000 | 0.0000 | +0.0001 | +0.0001 | 0.0000 | 0.0000 | −0.0003 |
 | P+wd0 | FSh | +0.0001 | −0.0002 | −0.0002 | −0.0003 | −0.0006 | −0.0001 | +0.0013 |
 | P+wd5 | CDF-v2 | −0.0001 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | −0.0001 |
 
-읽는 법: P 게이트 + wd0에서만 0이 아닌 반응이 나타나지만(균일 prior 교체 −0.004, 입 차단 −0.0005) 크기가 잡음 수준이다. HF 경로는 "살아는 있으나 분류기가 거의 쓰지 않는" 상태이며, 이는 §5.1 (iii)의 진단(늦은 융합에서 RGB f8이 HF 항을 압도)과 일치한다. 1 epoch 결과이므로 10 epoch에서 커질 가능성은 남지만, 구조적으로 억제된 경로에 실험 54회를 걸 수는 없으므로 융합 방식을 고친 파일럿 P0-9b(§5.3)를 추가했다.
+How to read: nonzero responses appear only with the P gate + wd0 (uniform prior swap −0.004, mouth knockout −0.0005), but their size is at the noise level. The HF path is "alive but barely used by the classifier", which agrees with the diagnosis of §5.1 (iii) (in late fusion, the RGB f8 overwhelms the HF term). These are 1-epoch results, so the effect may still grow at 10 epochs, but 54 runs cannot be staked on a structurally suppressed path. We therefore added pilot P0-9b (§5.3) with a corrected fusion scheme.
 
-### 5.3 융합 수정 F1 파일럿 (P0-9b, 18:10–)
+### 5.3 Fusion Fix F1 Pilot (P0-9b, 18:10–)
 
-F1: tail이 f8 + HF 항 대신 **HF 항만** 받는다(`model.fusion: hf_only`). tail의 BN이 HF 항을 단위 분산으로 올리므로 RGB에 묻히지 않고, 분류기는 [g_rgb(1,792), t_HF(128)]를 이어 받아 HF 증거를 따로 가중할 수 있다. 영역 게이트·φ_k·MIL 손실은 그대로이며 knockout의 뜻(영역 k의 HF 증거 제거)도 같다. 비교: P+wd0+F1(C13 형), 무게이트+wd0+F1(C2 형, HF 스트림 단독 기여의 참고).
+F1: the tail receives **only the HF term** instead of f8 + HF term (`model.fusion: hf_only`). The BN of the tail scales the HF term to unit variance, so it is not buried under RGB, and the classifier receives the concatenation [g_rgb (1,792), t_HF (128)] and can weight the HF evidence separately. The region gate, φ_k, and MIL losses are unchanged, and the meaning of knockout (removing the HF evidence of region k) is also the same. Comparison: P+wd0+F1 (C13 form) and no gate+wd0+F1 (C2 form; reference for the stand-alone contribution of the HF stream).
 
-결과 (18:10–18:28, 1 epoch):
+Results (18:10–18:28, 1 epoch):
 
-| 파일럿 | 게이트 G | φ_k / tail |w| | val AUC | FF++ / FSh / CDF-v2 | HF 전체 차단 ΔAUC (CDF / FSh) | 균일 prior 교체 ΔAUC (CDF / FF++ / FSh) | 영역 차단 최대 |ΔAUC| |
+| Pilot | Gate G | φ_k / tail |w| | val AUC | FF++ / FSh / CDF-v2 | Full HF knockout ΔAUC (CDF / FSh) | Uniform prior swap ΔAUC (CDF / FF++ / FSh) | Max region knockout |ΔAUC| |
 |---|---|---|---|---|---|---|---|
-| P+wd0+F1 (C13 새 형) | 0.074 | 0.066 / 0.020 (유지) | 0.9825 | 0.981 / 0.635 / 0.741 | – | **−0.020** / −0.001 / +0.005 | 0.002 (입, CDF) |
-| 무게이트+wd0+F1 (C2 형) | – | – / 0.019 | 0.9790 | 0.979 / 0.626 / 0.737 | **+0.005 / −0.008** | – | – |
-| (비교) P+wd0, 늦은 융합 | 0.074 | 0.067 / 0.020 | 0.9823 | 0.980 / 0.638 / 0.743 | – | −0.004 / 0.000 / +0.001 | 0.0005 |
+| P+wd0+F1 (new C13 form) | 0.074 | 0.066 / 0.020 (kept) | 0.9825 | 0.981 / 0.635 / 0.741 | – | **−0.020** / −0.001 / +0.005 | 0.002 (mouth, CDF) |
+| No gate+wd0+F1 (C2 form) | – | – / 0.019 | 0.9790 | 0.979 / 0.626 / 0.737 | **+0.005 / −0.008** | – | – |
+| (Comparison) P+wd0, late fusion | 0.074 | 0.067 / 0.020 | 0.9823 | 0.980 / 0.638 / 0.743 | – | −0.004 / 0.000 / +0.001 | 0.0005 |
 
-읽는 법: F1에서 HF 경로가 출력에 닿는다 — 균일 prior로 바꾸면 CDF-v2가 2 pt 떨어지고(늦은 융합의 5배), C2 형에서 HF 스트림을 통째로 끄면 CDF +0.5 / FSh −0.8 pt 움직인다. 1 epoch에서 크기는 작고 영역별 차단은 아직 잡음 수준이지만, 구조적 억제는 풀렸다(HF 서술자 128차원이 g_rgb와 중복되지 않음). HF 경로가 10 epoch에서 얼마나 기여하는가는 이제 실험이 답할 질문이다. 부수 관찰(가설용): C2 형에서 HF를 끄면 CDF가 오르는 것은 HF 스트림이 FF++ 압축 흔적에 과적합할 수 있음을 뜻하며, 영역 게이트가 그것을 줄이는지가 P4′(C13 − C23′)의 내용이다.
+How to read: with F1, the HF path reaches the output — replacing the prior with a uniform one lowers CDF-v2 by 2 pt (five times the late-fusion value), and switching off the entire HF stream in the C2 form moves CDF by +0.5 pt and FSh by −0.8 pt. At 1 epoch the magnitudes are small and region-wise knockouts are still at the noise level, but the structural suppression is lifted (the 128-dimensional HF descriptor is not redundant with g_rgb). How much the HF path contributes at 10 epochs is now a question for the experiments to answer. Side observation (for hypotheses): that CDF rises when HF is switched off in the C2 form suggests that the HF stream may overfit to FF++ compression traces; whether the region gate reduces this is the content of P4′ (C13 − C23′).
 
-**파일럿 판정**: 세 수정(P 게이트, F1 융합, wd_aux 0)을 함께 적용해야 HF 경로가 살아서 학습·반응한다. 어느 하나만으로는 안 된다(IB: 게이트 폐쇄, 늦은 융합: 억제, L2: 소멸).
+**Pilot verdict**: the HF path survives, learns, and responds only when the three fixes (P gate, F1 fusion, wd_aux 0) are applied together. None of them works alone (IB: gate closure; late fusion: suppression; L2: collapse).
 
-## 6. 선택지와 권고
+## 6. Options and Recommendation
 
-| 안 | 내용 | 장점 | 단점 |
+| Option | Content | Advantages | Disadvantages |
 |---|---|---|---|
-| **A (권고)** | G_k = P̃_k (06 C9′ 형) + **F1 융합(tail은 HF 항만)** + wd_aux = 0 | 기제가 구성상 열려 있고(§5.3) 출력에 닿음. 영역별 φ_k·영역 MIL·HF 헤드 등 06의 나머지는 그대로. C23′(균일)=C2+MIL, C16′(얼굴)·C14′(밴드)와의 1차 비교가 "공간 prior의 효과"를 그대로 묻는다 | 06의 "불확실한 곳에서만 통과" 서사와 "f8 + HF" 융합식을 잃음(§2.2·§5.1이 두 전제 모두 FF++에서 성립하지 않음을 보임) |
-| B | (1−c)를 영상 안에서 재정규화: u = (1−c)/⟨1−c⟩, G_k = P̃_k⊙u | IB 서사 유지 | c가 포화하면 u는 소수 위치에 몰린 뾰족한 지도(비율 ~10⁴)가 되어 학습이 불안정. 수치적으로 로그 공간 계산 필요 |
-| C | dense CE에 label smoothing(0.1)으로 c ≤ 0.95 | 작은 변경 | (1−c) ≥ 0.05의 거의 상수 → 사실상 A와 같고 정보는 없음 |
-| D | 게이트를 학습 주의(σ(w·f8))로 | 표준 attention | 사전 등록된 "prior가 정한 영역"이라는 설계 핵심을 잃음 |
-| E | 그대로 진행 | 변경 없음 | 54회·68 h가 꺼진 기제를 측정함(§2.4) |
+| **A (recommended)** | G_k = P̃_k (C9′ form of 06) + **F1 fusion (the tail receives only the HF term)** + wd_aux = 0 | The mechanism is open by construction (§5.3) and reaches the output. The rest of 06 — region-wise φ_k, region MIL, HF head — is unchanged. The primary comparisons with C23′ (uniform) = C2 + MIL, C16′ (face), and C14′ (band) ask directly about "the effect of the spatial prior" | Loses the narrative of 06, "pass only where uncertain", and the "f8 + HF" fusion formula (§2.2 and §5.1 show that neither premise holds on FF++) |
+| B | Renormalize (1−c) within the image: u = (1−c)/⟨1−c⟩, G_k = P̃_k⊙u | Keeps the IB narrative | When c saturates, u becomes a spiky map concentrated at a few locations (ratio ~10⁴), making training unstable. Requires computation in log space for numerical stability |
+| C | Label smoothing (0.1) on the dense CE so that c ≤ 0.95 | Small change | (1−c) ≥ 0.05 is nearly constant → effectively the same as A, with no information |
+| D | Make the gate a learned attention (σ(w·f8)) | Standard attention | Loses the core of the pre-registered design, "regions defined by the prior" |
+| E | Proceed as is | No change | 54 runs and 68 h would measure a switched-off mechanism (§2.4) |
 
-권고 A의 세부(설정 파일은 준비해 두었고, 결정 전에는 실행하지 않는다): (1) `C13.yaml`: `gate: P`, `fusion: hf_only`, `optimizer.weight_decay_aux: 0`. C14·C16·C23·C13L·C17·C19는 상속. (2) `C02.yaml`: `fusion: hf_only`, `weight_decay_aux: 0`. (3) 구 (1−c) 형을 **C13IB**(게이트 ablation, 3시드, F1·wd_aux 0은 같음)로 두어 "IB 게이트는 닫힌다"를 본 실험 안에서 보고. C09p는 새 C13과 같으므로 그 자리를 C13IB가 대신해 조건 수 9, 총 54회 유지(`run_tier1.sh` COND_S1 갱신). (4) C11′(역게이트, Tier 2)는 전제가 무너졌으므로 삭제. (5) 06 §4.1에 가정 AS8′ "게이트 평균 G가 학습 내내 prior 평균의 1/3 이상, φ_k·tail |w|가 초기값의 1/10 이상, HF 전체 차단 ΔAUC ≠ 0"을 추가하고 매 실행의 `[w k]` 로그와 `eval_regions.py`로 점검한다. 실패하면 그 실행을 고장으로 분류한다. (6) 결함 실행의 보존: `runs/S1_C13_FFc23_s0` → `S1_C13IBlate_FFc23_s0`(구 형, 기록용), `S1_C14_FFc23_s0`(부분) 삭제, `results/metrics.csv`의 해당 행 run_id·condition 재표기. (7) 재개: safe 단계(C05 × 3, C01 LOMO × 12) 뒤 `scripts/run_tier1.sh all`(완료 실행 건너뜀) — 남은 실행 36회 ≈ 45 h(oracle 로깅 포함 ≈ 53 h).
+Details of recommendation A (the configuration files are prepared and will not be run before the decision): (1) `C13.yaml`: `gate: P`, `fusion: hf_only`, `optimizer.weight_decay_aux: 0`. C14, C16, C23, C13L, C17, and C19 inherit. (2) `C02.yaml`: `fusion: hf_only`, `weight_decay_aux: 0`. (3) Keep the old (1−c) form as **C13IB** (gate ablation, confidence gate; 3 seeds; same F1 and wd_aux 0) to report "the IB gate closes" within the main experiment. C09p is identical to the new C13, so C13IB takes its place, keeping 9 conditions and 54 runs in total (`run_tier1.sh` COND_S1 updated). (4) C11′ (inverse gate, Tier 2) is deleted because its premise has collapsed. (5) Add assumption AS8′ to 06 §4.1: "mean gate G is at least 1/3 of the prior mean throughout training, φ_k and tail |w| are at least 1/10 of their initial values, and full HF knockout ΔAUC ≠ 0", and check it with the `[w k]` log and `eval_regions.py` for every run. A run that fails is classified as faulty. (6) Preservation of the faulty run: `runs/S1_C13_FFc23_s0` → `S1_C13IBlate_FFc23_s0` (old form, kept as a record); `S1_C14_FFc23_s0` (partial) deleted; the run_id and condition of the corresponding rows of `results/metrics.csv` relabeled. (7) Resumption: after the safe stage (C05 × 3, C01 LOMO × 12), `scripts/run_tier1.sh all` (skips completed runs) — 36 remaining runs ≈ 45 h (≈ 53 h including oracle logging).
 
-이 변경은 결과를 보고 조건을 고르는 것이 아니라(관찰한 결과는 "기제가 꺼졌다" 하나뿐이다) 기제를 켜기 위한 최적화·구성 수정이며, 07 §6에 사후 수정으로 기록한다. P1–P4′의 가설·판정 규칙·시드 수·분석 계획은 바뀌지 않는다.
+This change is not a selection of conditions after seeing the results (the only observed result is "the mechanism is switched off"); it is an optimization and configuration fix to switch the mechanism on, and it is recorded as a post hoc amendment in 07 §6. The hypotheses, verdict rules, number of seeds, and analysis plan of P1–P4′ do not change.
 
-**사용자 결정 필요**: ① A(세 수정 모두) 채택 여부 — 대안은 B/E, 또는 F1 없이 P 게이트 + wd_aux 0만(§5.2: HF 경로가 거의 안 쓰임), ② C13IB ablation 3시드 유지 여부(3.4 h; 빼면 51회), ③ 재개 — 결정이 오면 safe 단계 중에도 바로 `run_tier1.sh all`을 이어 붙인다(safe 단계 종료 뒤에는 GPU가 빈다).
+**User decision required**: ① whether to adopt A (all three fixes) — alternatives are B/E, or the P gate + wd_aux 0 without F1 (§5.2: the HF path is barely used); ② whether to keep the C13IB ablation with 3 seeds (3.4 h; 51 runs without it); ③ resumption — once the decision arrives, `run_tier1.sh all` is appended immediately, even during the safe stage (the GPU becomes idle after the safe stage ends).
 
-## 7. 조치 기록
+## 7. Action Log
 
-| 시각 | 조치 |
+| Time | Action |
 |---|---|
-| 17:16 | 첫 실행 종료, 고장 점검 시작(손실·AUC·자원 정상) |
-| 17:30 | **oracle 로깅 누락 수정**: 05 §6 권고 3(19시점 테스트 AUC 기록)을 착수 시 켜지 않았음. `configs/base.yaml` `oracle_eval: true`(이후 실행부터; C13 s0·C14 s0는 없음, 비용 실행당 약 +16분) |
-| 17:35 | 차단·교체 무반응 확인 → **대기열 일시정지**(`run_tier1.sh`·C14 s0 종료, `ckpt_last` 보존) |
-| 17:37 | 파일럿 P0-9 3종 시작(§5) |
-| 17:4x | `src/train.py`: `weight_decay_aux` 매개변수군, `[w k]` 로그, `perf.json` `module_norms`·`gate_mean_last`. `scripts/run_tier1.sh safe` 단계(C05 × 3, C01 LOMO × 12 ≈ 17 h) 파일럿 종료 직후 자동 시작 |
-| 18:10–18:30 | 파일럿 P0-9b 2종(F1 융합) + 1 epoch 체크포인트 5개의 차단·교체 점검(§5.2–5.3). safe 단계는 18:10–18:28 잠시 멈췄다가 재개(C05 s0 처음부터) |
-| 18:35 | 권고안 설정 파일 준비(`C13.yaml`·`C13IB.yaml`·`C02.yaml`, `run_tier1.sh` COND_S1), 결정 전 미실행 |
-| 17:4x | 분석 도구 완성: `src/interpret.py`, `scripts/eval_regions.py`(knockout·z_k·swap·occlude·cam), `scripts/collect_results.py`(→ `results/summary/`), `scripts/stats_tier1.py`(시드→영상 계층 bootstrap, Holm), `scripts/eval_all.sh`(대기열 양보형 일괄 평가). 모두 완료 실행 2개로 점검 |
+| 17:16 | First run finished; fault check started (loss, AUC, resources normal) |
+| 17:30 | **Fixed the omission of oracle logging**: recommendation 3 of 05 §6 (logging test AUC at 19 checkpoints) had not been enabled at the start. `configs/base.yaml` `oracle_eval: true` (from subsequent runs on; C13 s0 and C14 s0 lack it; cost about +16 min per run) |
+| 17:35 | Confirmed no response to knockout or swap → **queue paused** (`run_tier1.sh` and C14 s0 terminated, `ckpt_last` preserved) |
+| 17:37 | Started the three pilots P0-9 (§5) |
+| 17:4x | `src/train.py`: `weight_decay_aux` parameter group, `[w k]` log, `perf.json` `module_norms` and `gate_mean_last`. The `scripts/run_tier1.sh safe` stage (C05 × 3, C01 LOMO × 12 ≈ 17 h) starts automatically right after the pilots finish |
+| 18:10–18:30 | Two P0-9b pilots (F1 fusion) + knockout/swap check of five 1-epoch checkpoints (§5.2–5.3). The safe stage was briefly paused 18:10–18:28 and then resumed (C05 s0 from the start) |
+| 18:35 | Prepared the configuration files for the recommended option (`C13.yaml`, `C13IB.yaml`, `C02.yaml`, `run_tier1.sh` COND_S1); not run before the decision |
+| 17:4x | Analysis tools completed: `src/interpret.py`, `scripts/eval_regions.py` (knockout, z_k, swap, occlude, cam), `scripts/collect_results.py` (→ `results/summary/`), `scripts/stats_tier1.py` (seed → video hierarchical bootstrap, Holm adjustment), `scripts/eval_all.sh` (queue-yielding batch evaluation). All checked on the two completed runs |
 
-**다음**: 사용자 결정 → 조건 파일 수정·07 §6 기록 → `scripts/run_tier1.sh all` 재개(완료 실행 건너뜀; 남은 실행 36회 ≈ 45 h + safe 단계 17 h).
+**Next**: user decision → modify the condition files and record in 07 §6 → resume `scripts/run_tier1.sh all` (skips completed runs; 36 remaining runs ≈ 45 h + safe stage 17 h).
 
-## 9. 사용자 결정 (2026-10-18 22:40 KST)
+## 9. User Decision (2026-10-18 22:40 KST)
 
-"권고 A(세 수정 모두) 채택, C13IB ablation 3시드 유지." → §6 A의 (1)–(7) 그대로 집행: 결함 실행 보존·재표기, `run_tier1.sh all` 재개(진행 중이던 S5_C01_LOMO-DF_s0 종료 직후 자동 시작), 새 C13 s0 종료 시 AS8′ 점검(07 §8).
+"Adopt recommendation A (all three fixes); keep the C13IB ablation with 3 seeds." → Execute (1)–(7) of §6 A as written: preserve and relabel the faulty run, resume `run_tier1.sh all` (starts automatically right after the running S5_C01_LOMO-DF_s0 finishes), and perform the AS8′ check when the new C13 s0 finishes (07 §8).
 
-## 10. 수정된 C13 첫 실행 고장 점검 (AS8′, 2026-10-19 00:34)
+## 10. Fault Check of the First Corrected C13 Run (AS8′, 2026-10-19 00:34)
 
-S1_C13_FFc23_s0 (23:00–00:21, 10 epoch, 1.35 GPU-h, oracle 로깅 포함). 학습·평가 정상(검증 frame AUC 0.980–0.984, 발산·OOM 없음).
+S1_C13_FFc23_s0 (23:00–00:21, 10 epochs, 1.35 GPU-h, including oracle logging). Training and evaluation normal (validation frame AUC 0.980–0.984, no divergence or OOM).
 
-| AS8′ 항목 | 기준 | 값 | 판정 |
+| AS8′ item | Criterion | Value | Verdict |
 |---|---|---|---|
-| 게이트 평균 G | ≥ P̃ 평균/3 (0.025) | 0.0744 (P 게이트, 전 구간 일정) | 통과 |
-| φ_k / tail 평균 \|w\| | ≥ 초기값/10 (0.0067 / 0.0022) | 0.0657 → 0.0700 / 0.0196 → 0.0342 (단조 증가; 분류기 0.013 → 0.064, HF 헤드 0.073 → 0.099) | 통과 |
-| HF 전체 차단 ΔAUC (frame) | ≠ 0 | FF++ 0.0000 / FSh +0.0009 / CDF-v2 **−0.0033** | 통과(약함) |
+| Mean gate G | ≥ mean P̃/3 (0.025) | 0.0744 (P gate, constant throughout) | Pass |
+| φ_k / tail mean \|w\| | ≥ initial value/10 (0.0067 / 0.0022) | 0.0657 → 0.0700 / 0.0196 → 0.0342 (monotonic increase; classifier 0.013 → 0.064, HF head 0.073 → 0.099) | Pass |
+| Full HF knockout ΔAUC (frame) | ≠ 0 | FF++ 0.0000 / FSh +0.0009 / CDF-v2 **−0.0033** | Pass (weak) |
 
-영역별 차단·prior 교체 ΔAUC (frame, 전체 테스트): 밴드 −0.0019·입 −0.0019·피부 −0.0018·코 −0.0007·눈 −0.0001 (CDF-v2), FF++는 모두 ≤ 0.0001; B-R 교체 +0.0002 / B-U 교체 −0.0026 (CDF-v2). A_val: FF++ 0.983 / FSh 0.632 / CDF-v2 0.721 (video 0.991 / 0.627 / 0.765), CDF-v2 19시점 평균 0.751.
+Region-wise knockout and prior swap ΔAUC (frame, full test set): band −0.0019, mouth −0.0019, skin −0.0018, nose −0.0007, eyes −0.0001 (CDF-v2); all ≤ 0.0001 on FF++; B-R swap +0.0002 / B-U swap −0.0026 (CDF-v2). A_val: FF++ 0.983 / FSh 0.632 / CDF-v2 0.721 (video 0.991 / 0.627 / 0.765); CDF-v2 mean over 19 checkpoints 0.751.
 
-**판정**: 고장 아님. 기제는 켜져 있고(가중치 성장, 차단 반응 0이 아님) 대기열을 계속한다. **관찰(해석 보류)**: 10 epoch 뒤에도 HF 경로 전체를 꺼서 잃는 AUC가 CDF-v2 0.3 pt, FF++ 0에 가깝다. RGB 스트림만으로 학습 분포가 거의 완벽히 풀리므로(검증 0.984) 분류기가 HF 서술자에 크게 기대지 않는다. 이는 영역 구성 차이(P2–P4′)가 주 지표 AUC에서 작게 나타날 수 있음을 뜻하며, 영역 차단·CAM·z_k 같은 기제 분석과 LOMO·교차 데이터셋 비교가 그만큼 중요해진다. 사전 등록대로 조건은 바꾸지 않고, HF 역할을 키우는 설계(예: RGB 전역 경로 축소, HF 가지 확대)는 Tier 1 종료 후 Tier 2 안건으로 다룬다.
+**Verdict**: not a fault. The mechanism is on (weights grow, knockout responses are nonzero), and the queue continues. **Observation (interpretation deferred)**: even after 10 epochs, switching off the entire HF path loses only 0.3 pt of AUC on CDF-v2 and close to 0 on FF++. The RGB stream alone almost perfectly solves the training distribution (validation 0.984), so the classifier does not rely heavily on the HF descriptor. This implies that differences in region composition (P2–P4′) may appear small in the primary AUC metric, which makes mechanism analyses such as region knockout, CAM, and z_k, as well as LOMO and cross-dataset comparisons, correspondingly more important. As pre-registered, the conditions are not changed; designs that strengthen the role of HF (e.g., shrinking the RGB global path, enlarging the HF branch) are taken up as a Tier 2 agenda item after Tier 1 ends.
 
-### 10.1 추가 관찰: HF 스트림 자체의 판별력 (2026-10-19, 사용자 질문 "RGB가 못 푸는 데이터만 골라 HF 역할을 키우면?"에 대한 점검)
+### 10.1 Additional Observation: Discriminative Power of the HF Stream Itself (2026-10-19; check in response to the user question "What if we select only the data that RGB cannot solve, to strengthen the role of HF?")
 
-S1_C13_FFc23_s0의 헤드별 풀링 로짓(z_rgb: f16 보조 헤드, z_hf: HF 헤드)과 TensorBoard 손실 항으로 확인. 선택·재가중이 효과를 내려면 HF 스트림이 "RGB가 틀리는 표본"을 맞혀야 하는데, 현재는 HF 스트림이 학습 분포조차 적합하지 못한다.
+Checked with the per-head pooled logits of S1_C13_FFc23_s0 (z_rgb: f16 auxiliary head, z_hf: HF head) and the TensorBoard loss terms. For selection or reweighting to have an effect, the HF stream must get right "the samples that RGB gets wrong", but currently the HF stream cannot even fit the training distribution.
 
-| 항목 | 값 | 뜻 |
+| Item | Value | Meaning |
 |---|---|---|
-| 학습 손실 MIL_HF (HF 헤드 자체 손실, λ=1) | 0.76 → 0.42(25%) → 0.53(50%) → 0.45(75%) → 0.34(종료) | 같은 형태의 RGB 손실(MIL_RGB 0.52 → 0.036)과 달리 학습 집합을 적합하지 못함(ln 2 = 0.69가 무정보) |
-| HF 헤드 단독 AUC (frame) | FF++ 0.596 / CDF-v2 0.553 / FSh 0.527 | RGB 헤드 0.983 / 0.721 / 0.631 |
-| 두 헤드의 사후(test에 맞춘) 선형 결합 상한 | FF++ 0.983 (+0.000) / CDF-v2 0.724 (+0.003) / FSh 0.631 (+0.000) | 현재 HF 표현에는 RGB와 상보적인 정보가 사실상 없음 |
-| RGB 불확실 프레임(\|z_rgb\| 하위 20%)에서 HF 헤드 AUC | FF++ 0.522 / CDF-v2 0.534 / FSh 0.474 | RGB가 어려운 표본은 HF에도 어려움(우연 수준) |
+| Training loss MIL_HF (the HF head's own loss, λ=1) | 0.76 → 0.42 (25%) → 0.53 (50%) → 0.45 (75%) → 0.34 (end) | Unlike the RGB loss of the same form (MIL_RGB 0.52 → 0.036), it fails to fit the training set (ln 2 = 0.69 is uninformative) |
+| HF head alone AUC (frame) | FF++ 0.596 / CDF-v2 0.553 / FSh 0.527 | RGB head 0.983 / 0.721 / 0.631 |
+| Upper bound of a post hoc (fitted on test) linear combination of the two heads | FF++ 0.983 (+0.000) / CDF-v2 0.724 (+0.003) / FSh 0.631 (+0.000) | The current HF representation contains virtually no information complementary to RGB |
+| HF head AUC on RGB-uncertain frames (bottom 20% of \|z_rgb\|) | FF++ 0.522 / CDF-v2 0.534 / FSh 0.474 | Samples that are hard for RGB are also hard for HF (chance level) |
 
-**해석**: HF 경로가 약한 1차 원인은 "기울기 부족"이 아니라 HF 분기(SRM 9채널 → 4 conv 블록, 32×32×56, 비백본 전체 0.28 M)의 **표현·용량 부족**이다(자체 손실을 λ=1로 전 표본에서 받고도 학습 집합을 적합하지 못함). 따라서 RGB 난이도 기반 표본 선별·재가중(LfF류)은 2단계 수단이고, Tier 2의 1단계는 HF 스트림 단독 판별력 확보(폭·깊이 확대, 잔차 입력에 소형 사전학습 백본, 학습형 고주파 필터, MIL 온도)여야 한다. 기준: HF 헤드 단독 FF++ val AUC ≥ 0.90, MIL_HF 학습 손실 ≤ 0.1. 그 뒤에야 융합 균형 수단(모달리티 드롭아웃, 난이도 재가중, 기울기 변조)을 검증하고, 영역 조건(C13 대 C14/C16/C23)을 재실행한다. Tier 1은 변경 없이 계속한다.
+**Interpretation**: the primary cause of the weak HF path is not "insufficient gradient" but **insufficient representation and capacity** of the HF branch (SRM 9 channels → 4 conv blocks, 32×32×56, 0.28 M for the entire non-backbone part) (it fails to fit the training set even though it receives its own loss with λ=1 on all samples). Therefore, sample selection and reweighting based on RGB difficulty (LfF-style) are a stage-2 measure, and stage 1 of Tier 2 must be securing the stand-alone discriminative power of the HF stream (wider and deeper branch, a small pretrained backbone on the residual input, learnable high-pass filters, MIL temperature). Criteria: HF head alone FF++ val AUC ≥ 0.90, MIL_HF training loss ≤ 0.1. Only after that should fusion-balancing measures (modality dropout, difficulty reweighting, gradient modulation) be validated and the region conditions (C13 vs. C14/C16/C23) rerun. Tier 1 continues without change.
 
-## 8. 변경 이력
+## 8. Change Log
 
-| 날짜 | 내용 |
+| Date | Content |
 |---|---|
-| 2026-10-18 18:00 | 초안(§1–§4, §6–§7) |
-| 2026-10-18 18:35 | §5.1–5.3 파일럿 5종 결과, §6 권고를 세 수정(P 게이트·F1 융합·wd_aux 0)으로 확정, §7 갱신 |
-| 2026-10-18 22:40 | §9 사용자 결정(A 채택, C13IB 유지), 집행 |
-| 2026-10-19 00:40 | §10 수정된 C13 s0 AS8′ 점검 통과, HF 의존도 약함 관찰 기록 |
+| 2026-10-18 18:00 | Draft (§1–§4, §6–§7) |
+| 2026-10-18 18:35 | §5.1–5.3 results of five pilots; §6 recommendation finalized as three fixes (P gate, F1 fusion, wd_aux 0); §7 updated |
+| 2026-10-18 22:40 | §9 user decision (A adopted, C13IB kept), executed |
+| 2026-10-19 00:40 | §10 corrected C13 s0 passes the AS8′ check; observation of weak HF dependence recorded |

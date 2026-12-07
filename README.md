@@ -1,143 +1,153 @@
-# RP-Gate: 얼굴 부위 사전정보를 이용한 RGB·고주파 융합 딥페이크 탐지
+# RP-Gate: Region-Weighted RGB–High-Frequency Fusion for Cross-Dataset Deepfake Detection
 
-얼굴 영상에서 딥페이크(조작 영상)를 찾아내는 이중 스트림 탐지 모델의 학습 코드와 실험 결과입니다.
-연구실 학부생이 코드를 읽고, 직접 돌려 보고, 결과를 다시 계산해 볼 수 있도록 정리했습니다.
-논문(아래 7절)의 모든 표와 그림은 이 저장소의 점수 파일과 스크립트로 다시 만들 수 있습니다.
+This repository contains the code, configurations, training logs, and per-frame test scores of a controlled study on
+facial region priors for deepfake detection. Every table and figure of the accompanying paper (Section 7) can be
+regenerated from the files and scripts in this repository.
 
-- **모델 RP-Gate(Region-Prior Gate, 실험 코드 C13)**: EfficientNet-B4로 컬러(RGB) 영상을 보는 갈래와,
-  SRM 필터로 뽑은 고주파 잔차를 보는 갈래를 함께 씁니다. 고주파 특징은 평균 얼굴로 미리 만든
-  5개 부위(경계 밴드·눈·코·입·피부) 마스크로 부위별로 가중한 뒤 RGB 특징과 합칩니다.
-- **실험 규모**: FaceForensics++(c23)로 학습한 실행 102회.
-  EfficientNet-B4 11개 구성 × 시드 3개, 기준 모델 재현 3회, 제외 조작 교차 검증(LOMO) 24회,
-  Xception 6개 구성, ResNet-50·ConvNeXt-T 각 4개 구성(모두 시드 3개)입니다.
-  학습이 실패한 ConvNeXt-T 첫 시도 12회도 `runs_failed/`에 공개합니다.
-- **평가**: 학습에 쓰지 않은 데이터셋 Celeb-DF v2(주 지표), 학습에 쓰지 않은 조작 FaceShifter, 더 강한 압축 FF++ c40,
-  7가지 화질 저하(JPEG·블러·잡음·축소)에서 프레임 단위 AUC.
+- **Detector under study: RP-Gate (Region-Prior Gate, code C13).** An RGB stream (EfficientNet-B4) processes the aligned
+  face image, and a high-frequency (HF) stream processes its SRM noise residual. Five fixed region masks drawn from the
+  mean face (boundary band, eyes, nose, mouth, and skin) weight the HF features region by region before they are fused
+  with the RGB features.
+- **Scale.** 102 training runs on FaceForensics++ (FF++) c23: eleven EfficientNet-B4 configurations × three seeds,
+  three reproductions of the RGB baseline, 24 leave-one-manipulation-out (LOMO) runs, six Xception configurations, and
+  four configurations each on ResNet-50 and ConvNeXt-T (all with three seeds). The twelve failed first ConvNeXt-T runs
+  are disclosed in `runs_failed/`.
+- **Evaluation.** Frame-level AUC on Celeb-DF v2 (CDF-v2, cross-dataset, primary metric), FaceShifter (a manipulation not
+  used for training), FF++ c40 (heavier compression), and seven image degradations (JPEG, blur, noise, and resampling).
 
-![그림 1](results/paper_figures/fig1_overview.png)
+![Figure 1](results/paper_figures/fig1_overview.png)
 
-## 1. 결과 한눈에 보기
+*Figure 1. Overview of the RP-Gate architecture. The HF feature map H is projected per region (φk), weighted by the five
+template region masks Mk, summed, processed by the fusion block T, and concatenated with the pooled RGB features.*
 
-FF++ c23으로 학습한 EfficientNet-B4 모델의 프레임 단위 AUC(3개 시드 평균 ± 표준편차, 검증 기준 체크포인트 선택)입니다.
-AUC는 0.5가 무작위, 1이 완벽한 판별입니다.
+## 1. Results at a Glance
 
-| 코드 | 논문 이름 | 적용 방법 | Celeb-DF v2 | FaceShifter | FF++ |
-|:-:|:--|:--|:-:|:-:|:-:|
-| C01 | RGB baseline | 기준 모델(RGB만) | 0.704 ± 0.016 | 0.609 ± 0.012 | 0.982 |
-| C01A | Auxiliary-loss control | 기준 모델 + 밀집 보조 손실만 | 0.732 ± 0.003 | 0.660 ± 0.039 | 0.982 |
-| C02 | Plain fusion | HF 스트림만 추가(가중·보조 손실 없음) | 0.724 ± 0.046 | 0.620 ± 0.035 | 0.979 |
-| **C13** | **RP-Gate** | **5개 부위 마스크로 부위별 가중** | **0.741 ± 0.020** | **0.651 ± 0.019** | **0.983** |
-| C16 | Whole-face mask | 얼굴 전체 마스크 1장 | 0.759 ± 0.006 | 0.666 ± 0.035 | 0.983 |
-| C23 | Uniform map | 위치 정보 없는 균일 마스크 | 0.754 ± 0.013 | 0.675 ± 0.010 | 0.984 |
+Frame-level AUC of the EfficientNet-B4 models trained on FF++ c23 (mean ± standard deviation over three seeds,
+validation selection). An AUC of 0.5 corresponds to chance and 1.0 to perfect separation.
 
-전체 구성과 백본별 결과는 [docs/results.md](docs/results.md)와 `results/summary/journal_condition_means.csv`에 있습니다.
+| Model (code) | Configuration | CDF-v2 | FaceShifter | FF++ |
+|:--|:--|:-:|:-:|:-:|
+| RGB baseline (C01) | RGB stream only | 0.704 ± 0.016 | 0.609 ± 0.012 | 0.982 |
+| Auxiliary-loss control (C01A) | RGB baseline + dense auxiliary loss | 0.732 ± 0.003 | 0.660 ± 0.039 | 0.982 |
+| Plain fusion (C02) | HF stream without region weighting or auxiliary losses | 0.724 ± 0.046 | 0.620 ± 0.035 | 0.979 |
+| **RP-Gate (C13)** | **HF features weighted by five region masks** | **0.741 ± 0.020** | **0.651 ± 0.019** | **0.983** |
+| Whole-face mask (C16) | Single face mask | 0.759 ± 0.006 | 0.666 ± 0.035 | 0.983 |
+| Uniform map (C23) | Constant map without spatial layout | 0.754 ± 0.013 | 0.675 ± 0.010 | 0.984 |
 
-**무엇을 알 수 있나 (정직한 요약)**
+All configurations and backbones are listed in [docs/results.md](docs/results.md) and
+`results/summary/journal_condition_means.csv`.
 
-1. RP-Gate는 기준 모델보다 Celeb-DF v2에서 AUC가 0.037 높았습니다(계층적 부트스트랩, Holm 보정 p = 0.028).
-2. 그러나 **얼굴 부위를 나눈 효과는 확인되지 않았습니다.** 경계 밴드만, 얼굴 전체 한 장, 균일 마스크로 바꿔도
-   차이가 없었고(Holm 보정 p ≥ 0.6), 평균은 오히려 C16·C23이 높았습니다. 다른 백본 3개에서도 같았습니다.
-3. HF 스트림 없이 보조 손실만 더한 C01A가 향상의 약 3/4(0.028)을 냈습니다. 학습된 RP-Gate에서 HF 스트림을 꺼도
-   AUC는 0.005만 줄었지만, 입력의 입 부위를 흐리면 0.126 줄었습니다. 판단은 주로 RGB 스트림이 합니다.
-4. 향상과 그 원천은 백본에 따라 달랐습니다. Xception·ResNet-50·ConvNeXt-T에서는 기준 대비 향상이 유의하지 않았고,
-   ResNet-50·ConvNeXt-T에서는 보조 손실만으로는 향상이 없었습니다.
-5. 테스트 세트에서 가장 좋은 체크포인트를 고르면(오라클 선택) AUC가 평균 0.047 부풀고,
-   EfficientNet-B4의 향상은 0.037에서 0.007로 줄었습니다. 체크포인트 선택 규칙을 밝혀야 하는 이유입니다.
+**Main findings**
 
-연구가 처음 가설대로 되지 않은 사례이고, 그 과정을 숨기지 않고 남겼습니다.
-설계 결함을 찾아 고친 기록([docs/research_notes/08_gate_fault_report.md](docs/research_notes/08_gate_fault_report.md))도 좋은 공부 자료입니다.
+1. **Q1.** RP-Gate improved the CDF-v2 AUC over the RGB baseline by 0.037 (hierarchical bootstrap, Holm-adjusted
+   p = 0.028) without degrading in-distribution performance on FF++.
+2. **Q2.** The gain does not depend on the region layout. The boundary-only variant, the whole-face mask, and the
+   uniform map did not differ from RP-Gate (Holm-adjusted p ≥ 0.6), and both layout-free controls yielded higher point
+   estimates. The same held on the three other backbones.
+3. **Q2–Q3.** The auxiliary-loss control, which has no HF stream, recovered approximately three-quarters of the gain
+   (+0.028). Disabling the entire HF pathway of a trained RP-Gate reduced the AUC by only 0.005, whereas blurring the
+   mouth region of the input reduced it by 0.126; the decision relies primarily on the RGB stream.
+4. **Q5.** The gain and its source depend on the backbone. On Xception, ResNet-50, and ConvNeXt-T, the gain over the
+   baseline was not statistically significant, and on ResNet-50 and ConvNeXt-T the auxiliary loss alone yielded no
+   improvement.
+5. **Q4.** Selecting the checkpoint with the highest test AUC (oracle selection) inflated the AUC by 0.047 on average and
+   reduced the EfficientNet-B4 gain from 0.037 to 0.007. Cross-dataset results should therefore state the
+   checkpoint-selection protocol.
 
-## 2. 폴더 구조
+The study did not confirm its initial hypothesis, and this repository documents the full process, including the design
+fault that was found and corrected before the main experiments
+([docs/research_notes/08_gate_fault_report.md](docs/research_notes/08_gate_fault_report.md)).
+
+## 2. Repository Structure
 
 ```
-src/                 모델·데이터·학습 코드 (여기부터 읽으세요)
-  models/detector.py   RP-Gate 모델 전체 (RGB 스트림, HF 스트림, 부위별 가중, 손실)
-  models/hf_branch.py  SRM 필터 + 고주파 CNN
-  data/priors.py       얼굴 부위 마스크(사전정보) 만들기
-  data/dataset.py      프레임 데이터셋, 마스크 불러오기
-  train.py             학습 루프 (19회 검증, 최고 검증 AUC 시점 저장)
-  evaluate.py, metrics.py   평가와 AUC·EER 계산
-  interpret.py         부위 차단·폐색·Grad-CAM 같은 해석 실험
-configs/             실험 설정 (base.yaml + 조건별 conditions/C*.yaml)
-scripts/             전처리, 일괄 학습, 통계, 그림·표 생성
-runs/                실행 102개의 설정·로그·프레임별 점수 (체크포인트는 미포함)
-runs_failed/         학습이 실패한 ConvNeXt-T 첫 시도 12회의 설정·로그 (공개 기록용)
-results/summary/     조건별 평균, 통계 검정, LOMO, 해석 실험 결과 CSV
-results/figures/     학술대회 발표본 그림·표 이미지
-results/paper_figures/  저널 투고 원고의 그림 3장
-docs/                설명 문서 (모델, 조건, 재현 방법, 결과, 연구 노트)
-tests/               지표 구현 검증 테스트
+src/                     model, data, and training code (start here)
+  models/detector.py       complete RP-Gate model (RGB stream, HF stream, region weighting, losses)
+  models/hf_branch.py      SRM filters and HF CNN
+  data/priors.py           construction of the region masks
+  data/dataset.py          frame dataset and mask loading
+  train.py                 training loop (19 validations, checkpoint with the highest validation AUC)
+  evaluate.py, metrics.py  evaluation, AUC, and EER
+  interpret.py             region ablation, occlusion, and Grad-CAM experiments
+configs/                 experiment configurations (base.yaml + conditions/C*.yaml per configuration)
+scripts/                 preprocessing, batch training, statistics, figures, and tables
+runs/                    configurations, logs, and per-frame scores of the 102 runs (no checkpoints)
+runs_failed/             configurations and logs of the 12 failed first ConvNeXt-T runs
+results/summary/         per-configuration means, statistical tests, LOMO, and intervention results (CSV)
+results/paper_figures/   the three figures of the journal manuscript
+results/figures/         figures and tables of the earlier conference version
+docs/                    documentation (model, configurations, reproduction, results, research notes)
+tests/                   tests of the metric implementation
 ```
 
-## 3. 빠르게 해 보기 (데이터 없이)
+## 3. Quick Start (without the datasets)
 
-데이터셋이 없어도 결과 분석은 다시 해 볼 수 있습니다. `runs/`에 프레임별 점수가 들어 있기 때문입니다.
+The analyses can be repeated without the datasets because `runs/` contains the per-frame scores.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-python -m pytest -q tests/                      # AUC·EER 구현이 DeepfakeBench와 같은지 검증
-python scripts/collect_results.py               # runs/ → results/summary/*.csv 다시 만들기
-python scripts/stats_tier1.py --pair "P1=S1_C13_FFc23_s*:R0_C01_FFc23_s[0-2]" --tag mytest
-                                                # RP-Gate 대 기준 모델 계층적 부트스트랩 검정
-python scripts/table_comparison.py              # 성능 비교표 (docs/13_model_method_comparison.md)
-python scripts/table_ablation.py                # 절제 실험 표 미리보기
-python scripts/fig_tier1.py                     # 조건별 AUC 그림
-python scripts/fig_architecture_pptx.py         # 모델 구조도 PPT
+python -m pytest -q tests/                      # checks that AUC and EER match the DeepfakeBench implementation
+python scripts/collect_results.py               # rebuilds results/summary/*.csv from runs/
+python scripts/journal_analysis.py --stats      # per-run AUC, checkpoint-selection comparison, per-backbone bootstrap tests
+python scripts/fig_journal.py --plain --out results/paper_figures   # Figure 2 (test-time interventions), Figure 3 (backbones)
 ```
 
-저널 원고의 표와 그림은 다음 순서로 다시 만듭니다(자세한 설명은 [docs/reproduce.md](docs/reproduce.md) 6절).
+A forward pass with random inputs checks that the model builds:
 
 ```bash
-python scripts/journal_analysis.py --stats      # 실행별 AUC, 체크포인트 선택 비교, 백본별 부트스트랩 검정
-python scripts/fig_journal.py --plain --out results/paper_figures   # 그림 2(시험 시 개입)·그림 3(백본 비교)
+python scripts/demo_forward.py                  # builds RP-Gate and runs two random images (CPU is sufficient)
 ```
 
-모델이 실제로 도는지만 보려면 무작위 입력으로 순전파를 해 볼 수 있습니다.
+## 4. Full Reproduction
 
-```bash
-python scripts/demo_forward.py                  # C13 모델을 만들고 가짜 입력 2장으로 출력 크기 확인 (CPU 가능)
-```
+[docs/reproduce.md](docs/reproduce.md) describes data preparation, preprocessing, training, evaluation, and statistics
+step by step. In brief:
 
-## 4. 처음부터 재현하기
+1. Obtain FaceForensics++ and Celeb-DF v2 under their respective terms of use and place them in `datasets/`.
+2. Place the three facial-landmark models in `models/`.
+3. Align and crop the faces and build the frame manifests with `scripts/preprocess.py`.
+4. Build the mean-face template with `scripts/build_template.py`.
+5. Train with `python -m src.train --config configs/base.yaml configs/conditions/C13.yaml --set run.seed=0`.
+   The complete experiment set is run with `scripts/run_tier1.sh all`, `scripts/run_e3.sh`, `scripts/run_e7.sh`,
+   `scripts/run_e8.sh`, and `scripts/run_e12.sh`.
 
-데이터 준비, 전처리, 학습, 평가의 전체 순서는 [docs/reproduce.md](docs/reproduce.md)에 단계별로 있습니다. 요약하면 다음과 같습니다.
+One training run used approximately 5 GB of GPU memory and 1.2 h on an RTX 5090 (bf16, batch size 32, 10 epochs).
 
-1. FaceForensics++와 Celeb-DF v2를 각 데이터셋의 사용 동의 절차에 따라 받아 `datasets/`에 둡니다.
-2. 얼굴 랜드마크 모델 3개를 `models/`에 둡니다.
-3. `scripts/preprocess.py`로 얼굴을 정렬해 자르고 매니페스트를 만듭니다.
-4. `scripts/build_template.py`로 평균 얼굴 템플릿을 만듭니다.
-5. `python -m src.train --config configs/base.yaml configs/conditions/C13.yaml --set run.seed=0`으로 학습합니다.
-   전체 실험은 `scripts/run_tier1.sh all`입니다.
+## 5. Further Reading
 
-학습 1회는 RTX 5090에서 GPU 메모리 약 5 GB, 약 1.2시간이 걸렸습니다(bf16, 배치 32, 10 epoch).
-
-## 5. 더 읽을거리
-
-| 문서 | 내용 |
+| Document | Content |
 |---|---|
-| [docs/model.md](docs/model.md) | 그림 1의 요소와 데이터 흐름을 번호 순서로 설명 |
-| [docs/conditions.md](docs/conditions.md) | 실험 조건 코드(C01, C13 등)의 뜻과 설정 파일 |
-| [docs/results.md](docs/results.md) | 전체 결과표, 절제 실험, LOMO, 해석 실험 |
-| [docs/reproduce.md](docs/reproduce.md) | 데이터 준비부터 학습·평가·통계까지 |
-| [docs/research_notes/](docs/research_notes/) | 실제 연구 과정 기록: 설계 수정안, 실험 프로토콜, 결함 보고서, 분석 보고서 |
+| [docs/model.md](docs/model.md) | Architecture, Equation (1), losses, and a suggested reading order of the code |
+| [docs/conditions.md](docs/conditions.md) | Configuration codes (C01, C13, …), their names in the paper, and the configuration files |
+| [docs/results.md](docs/results.md) | Full results, statistical tests, LOMO, test-time interventions, backbones, checkpoint selection |
+| [docs/reproduce.md](docs/reproduce.md) | From data preparation to training, evaluation, statistics, figures, and tables |
+| [docs/research_notes/](docs/research_notes/) | Records of the research process: design amendment, protocol amendment, fault report, analysis report |
 
-## 6. 알아 둘 점
+## 6. Notes
 
-- **데이터셋은 포함하지 않습니다.** FaceForensics++와 Celeb-DF v2는 각 제공처의 이용 동의를 받아야 쓸 수 있습니다.
-  `runs/`의 점수 파일에는 영상 ID와 모델 점수만 있습니다.
-- **학습된 가중치(체크포인트)는 포함하지 않습니다.** 필요하면 연구실에 따로 요청하세요.
-- 설명 문서와 코드 주석의 "06 §3", "08 §6" 같은 표기는 `docs/research_notes/`의 해당 문서 절을 가리킵니다.
-- 모든 숫자는 시드 3개 실험입니다. 0.03 미만의 차이는 이 실험 규모로 가려내기 어렵습니다.
-- 라이선스: 코드와 문서는 [MIT 라이선스](LICENSE)로 공개합니다. 데이터셋(FaceForensics++, Celeb-DF v2)은 이 라이선스에 포함되지 않으며 각 제공처의 이용 약관을 따릅니다.
+- **Datasets are not included.** FaceForensics++ and Celeb-DF v2 require the consent of their providers. The score
+  files in `runs/` contain only video identifiers and model scores.
+- **Trained checkpoints are not included.** They are available from the corresponding author on reasonable request.
+- References of the form "06 §3" or "08 §6" in the documentation and code comments point to the corresponding section
+  of the documents in `docs/research_notes/`.
+- All numbers are based on three seeds per configuration; differences smaller than approximately 0.03 AUC cannot be
+  resolved reliably at this scale.
+- Score files of the degraded test sets are not included because of their size; their per-run AUCs are in
+  `results/summary/journal_per_run.csv`, which `scripts/journal_analysis.py` carries over.
+- License: the code and documentation are released under the [MIT License](LICENSE). The datasets are not covered by
+  this license and remain subject to the terms of their providers.
 
-## 7. 논문과 인용
+## 7. Paper and Citation
 
-- 학술대회 발표본(국문): 최희림, 왕휘도, 정규상, 임상민, 이건영. 얼굴 부위 사전 정보를 이용한 RGB·고주파 융합 딥페이크 탐지
-  방법에 관한 연구. 2026 한국산업정보학회 추계학술대회, 제주, 2026년 11월 26–28일, 포스터 E3(P)-11.
-- 저널 원고: K. Jung, K. Lee. *Evaluating Human-Inspired Facial Priors for Cross-Dataset Deepfake Detection:
-  A Controlled Study on Region-Weighted High-Frequency Fusion.* MDPI *Biomimetics*에 투고, 심사 중(2026년 12월).
-  게재되면 서지 정보를 추가합니다.
+- Journal manuscript: K. Jung and K. Lee, "Evaluating Human-Inspired Facial Priors for Cross-Dataset Deepfake
+  Detection: A Controlled Study on Region-Weighted High-Frequency Fusion," submitted to *Biomimetics* (MDPI), under
+  review (December 2026). The bibliographic details will be added upon publication.
+- Preliminary conference version (in Korean): H. Choi, H. Wang, K. Jung, S. Lim, and K. Lee, "A Study on a Deepfake
+  Detection Method Using RGB–High-Frequency Fusion with Facial Region Priors," in *Proceedings of the 2026 Fall
+  Conference of the Korea Society of Industrial Information Systems*, Jeju, Republic of Korea, 26–28 November 2026,
+  Poster E3(P)-11.
 
-논문은 실험 코드 대신 이름을 씁니다. 대응은 [docs/conditions.md](docs/conditions.md)의 표에 있습니다.
+The paper refers to configurations by name rather than by code; the correspondence is given in
+[docs/conditions.md](docs/conditions.md).

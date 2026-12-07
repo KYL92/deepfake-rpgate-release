@@ -1,182 +1,184 @@
-# 07. 프로토콜 수정안 — 설계 수정안 06(RP-Gate) 반영과 파일럿 P0-6·P0-7 결과
+# 07. Protocol Amendment: Incorporating Design Amendment 06 (RP-Gate) and Pilot Results P0-6 and P0-7
 
-- 작성: 2026-10-18 12:00 KST (실험관리자 역할) · 대상: `02_experiment_protocol.md` Step 3(모델·조건·예산), 측정 도구 표(P0), 관문 G1, D1 규칙 · 근거: `06_design_amendment.md`, `results/p0/p06_*`, `p07a_*`, `p07b_*`, `p07c_*`, `p07d_*`, `p03_*`
-- 표기: 06의 번호 체계. 마스크 4종 처리(P0-3·P0-7c)는 10-18 15:40 완료되어 반영됨. 이 문서의 수치는 전부 `results/p0/` 산출물에서 옮긴 것이다. 마스크 관련 파일은 `_t1`(마스크 ≠ 0, 확정) / `_t127`(사전 등록 >127, 폐기) 접미사로 구분
+*English translation of the original Korean research note; numbers and section numbering are unchanged.*
 
-**한 줄 요약**: 06의 가정 중 AS1′(영역 집중)·AS2′(영역 고주파)·AS5′(압축 생존)는 파일럿에서 성립했고, AS6′(Dice)은 "기관 영역이 평균 형상과 거의 같다(Dice 0.91–0.95)"로 나와 규칙대로 **템플릿 영역 prior를 Tier 1로 올린다**. AS4′(비누설)는 프레임별 랜드마크로 만든 prior가 **모든 변형에서 약하게 누설**(prior 단독 CNN FF++ AUC 0.57–0.60, CI 상한 0.61–0.64)해 사전 등록 기준을 넘지 못했다. 두 결과를 합치면 가장 깨끗한 선택은 **C13의 prior를 정렬 크롭 위의 템플릿 영역 배치(B-T′)로 두고, 프레임별 랜드마크 보정은 ablation C13-L로 돌리는 것**이다(누설 0, 정보 손실은 Dice 기준 5–9%). 조건 수는 S1′ 9조건 × 3시드 + LOMO 24 = 51회(약 64 h), C19 조건부 +3. **마스크 4종 처리 결과(P0-3·P0-7c, §1.1)**: FF++ 마스크는 DF만 이진이고 F2F·NT는 3D 얼굴 렌더(음영), FaceSwap은 원본 얼굴 텍스처여서 사전 등록한 ">127 이진화"를 "0이 아닌 화소"로 바꿔 측정했다(측정 규약 이탈 선언). 그 결과 AS3′ 성립(기관 영역 덮음 0.85–1.00), 밴드 규칙 확정 **o = −4, d = 12 (s ∈ [−16, 8])**, 그리고 잔차는 실제 블렌딩 경계가 아니라 **마스크 내부**에 몰린다(경계/내부 비 0.14–0.71)는 것이 마스크로 확인되어 06의 영역 설계를 뒷받침한다. 관문 G1′ 통과(§5 결정 전제).
+- Written: 2026-10-18 12:00 KST (experiment-manager role) · Scope: `02_experiment_protocol.md` Step 3 (model, conditions, budget), measurement-instrument table (P0), gate G1, rule D1 · Basis: `06_design_amendment.md`, `results/p0/p06_*`, `p07a_*`, `p07b_*`, `p07c_*`, `p07d_*`, `p03_*`
+- Notation: the numbering scheme of 06. The processing of the four mask types (P0-3, P0-7c) was completed at 10-18 15:40 and is included here. All numbers in this document are copied from the outputs in `results/p0/`. Mask-related files are distinguished by the suffix `_t1` (mask ≠ 0, final) or `_t127` (pre-registered >127, discarded).
 
-## 0. 용어 (06 §0에 더하는 것만)
+**One-line summary**: Among the assumptions of 06, AS1′ (region concentration), AS2′ (regional high frequency), and AS5′ (survival under compression) held in the pilots. AS6′ (Dice) showed that "the organ regions are nearly identical to the mean shape (Dice 0.91–0.95)", so, as the rule prescribes, **the template region prior is promoted to Tier 1**. AS4′ (no leakage) failed the pre-registered criterion: the prior built from per-frame landmarks **leaks weakly in every variant** (prior-only CNN FF++ AUC 0.57–0.60, upper CI bound 0.61–0.64). Taken together, the cleanest choice is **to define the prior of RP-Gate (C13) as a template region layout on the aligned crop (B-T′), and to move the per-frame landmark correction to the ablation C13-L** (zero leakage; information loss of 5–9% in terms of Dice). The number of runs is 9 S1′ conditions × 3 seeds + 24 LOMO = 51 runs (about 64 h), plus 3 conditional runs for C19. **Results of processing the four mask types (P0-3, P0-7c, §1.1)**: in FF++ (FaceForensics++), only the DF masks are binary; the F2F and NT masks are 3D face renders (shaded), and the FaceSwap masks are the source-face texture. We therefore replaced the pre-registered ">127 binarization" with "nonzero pixels" for the measurements (declared as a deviation from the measurement protocol). As a result, AS3′ holds (organ regions covered 0.85–1.00), the band rule is fixed at **o = −4, d = 12 (s ∈ [−16, 8])**, and the masks confirm that the residuals concentrate **inside the mask** rather than at the actual blending boundary (boundary/interior ratio 0.14–0.71), which supports the region design of 06. Gate G1′ is passed (subject to the decision in §5).
 
-| 용어 | 뜻 |
+## 0. Terminology (only additions to 06 §0)
+
+| Term | Meaning |
 |---|---|
-| prior 형상(shape) | 영역 모양을 어디서 가져오는가. `landmark` = 프레임의 81점 모양 그대로, `free` = 평균 얼굴(템플릿)의 영역 모양을 프레임의 유사변환(위치·크기·회전)과 기관 중심으로 옮김, `centres` = 템플릿 자세 그대로 두고 기관 중심만 옮김, `template`(B-T′) = 모든 프레임에 같은 템플릿 영역 |
-| prior 단독 CNN | 영상은 보지 않고 prior 지도만 입력받는 작은 CNN. AUC가 0.5를 넘는 만큼 prior 모양에 라벨 정보가 새어 있음(AS4′ 검사) |
-| C13-L | C13과 같되 prior 형상이 `free`(프레임별)인 ablation |
-| 영역/볼 잔차비 | 기관 영역의 평균 잔차 ÷ 볼·턱 영역의 평균 잔차. 1.5 이상이면 그 영역에 조작이 몰림(AS1′) |
-| κ_k-AUC | 한 장의 영상에서 잰 영역 k 고주파 비 κ_k로 실제·가짜를 가른 AUC. 0.5에서 멀수록 단일 영상 단서(AS2′) |
+| Prior shape | Where the region shape comes from. `landmark` = the 81-point shape of the frame as is; `free` = the region shapes of the mean face (template), moved by the frame's similarity transform (position, scale, rotation) and organ centers; `centres` = the template pose kept as is, with only the organ centers moved; `template` (B-T′) = the same template regions for every frame |
+| Prior-only CNN | A small CNN that receives only the prior map, without the image. The amount by which its AUC exceeds 0.5 measures how much label information leaks into the prior shape (AS4′ test) |
+| C13-L | Same as C13, but with the `free` (per-frame) prior shape; an ablation (per-frame landmarks, C13L) |
+| Region/cheek residual ratio | Mean residual in an organ region ÷ mean residual in the cheek/jaw region. A value of 1.5 or more means that manipulation concentrates in that region (AS1′) |
+| κ_k-AUC | The AUC of separating real from fake by the high-frequency ratio κ_k of region k measured on a single image. The farther from 0.5, the stronger the single-image cue (AS2′) |
 
-## 1. 파일럿 결과 종합 (Tier 1 착수 전 관문 G1′)
+## 1. Summary of Pilot Results (Gate G1′ Before Starting Tier 1)
 
-| 가정 | 파일럿 | 결과 | 사전 등록 기준 | 판정 |
+| Assumption | Pilot | Result | Pre-registered criterion | Verdict |
 |---|---|---|---|---|
-| AS1′ 영역 집중 | P0-6 (test 700쌍), **P0-6v (val 140 ID)** | 주 영역/볼 잔차비 — test: DF 코 2.2·입 2.2, F2F 입 4.0, FaceSwap 코 3.1·눈 3.0, NT 입 5.2; val: DF 2.2, F2F 4.0 (FaceSwap·NT 표 참조 `p06_tables_c23val.md`) | 4조작 중 2개 이상에서 최대 비 CI 하한 < 1.5면 기각 | **성립** (val 재현) |
-| AS5′ 압축 생존 | P0-5′ (c40 98 ID) | c40: DF 2.1, F2F 4.3, FaceSwap 3.2, NT 5.9. 단 FaceSwap 입의 고주파 과잉(c23 SRM ×1.86)은 c40에서 ×1.06으로 소멸 | 비가 1로 수렴하면 H3a′ 하향 | **성립**(공간 잔차), 주파수 단서는 압축에 약함 |
-| AS2′ 영역 고주파(단일 영상) | P0-7b | κ_k-AUC(SRM/DCT): DF 입 0.23/0.21(손실 방향), FaceSwap 입 0.67/0.75(과잉), F2F 밴드 0.59/0.67, NT 입 0.38/0.37; **CDF-v2 최대 \|AUC−0.5\| = 0.065**(밴드 DCT 0.56) | FF++ 4조작 중 2개 미만이면 약화; CDF 전부 < 0.05면 교차 단서 아님 | **성립**(FF++ 4/4), CDF-v2는 경계선(C24는 Tier 2 후순위) |
-| AS6′ 정보량 | P0-7d | 영상별 영역 대 템플릿 영역 Dice(FF++ test): 눈 0.909, 코 0.947, 입 0.921, 밴드 0.825, 피부 0.722; CDF-v2: 0.873/0.919/0.898/0.720/0.604 | 기관 Dice ≥ 0.90 → B-T′(C22)를 Tier 1로 | **규칙 발동**: 템플릿 prior Tier 1 승격 |
-| AS4′ 비누설 | P0-7a (prior 단독 CNN, 3 epoch) | 아래 사다리 표 | CI 상한 < 0.60(두 셋), 조작별 < 0.65 | **프레임별 형상은 전부 미통과** → 템플릿 prior(누설 0)로 전환 |
-| AS3′ 영역 정합 | P0-7c (train 마스크 2,874편 × 32프레임), P0-3 (test 558편) | 기관 영역이 조작 지지(마스크 ≠ 0)에 덮이는 비율(영상 중앙값): DF 눈 0.85·코 1.00·입 1.00·피부 0.74, F2F·NT 눈 0.99·코 1.00·입 1.00·피부 1.00, FaceSwap 눈 0.98·코 1.00·입 0.89·피부 1.00; 밴드 0.30–0.53(마스크 경계에 걸침). val 분할 동일 | 주 영역 덮음 중앙값 < 0.5면 약화 | **성립** |
-| 밴드 재배치 (o, d) | P0-7c (train) | 조작별 마스크 경계 s 중앙값 DF −10, F2F −2, FaceSwap −6, NT −2 → o = −4; d별 4조작 평균 재현율 8: 0.60, 12: 0.75, 16: 0.85, 24: 0.92 → d = 12(DF 제외 0.80). val 분할도 (−4, 12) | 06 §2.2 규칙(평균 재현율 ≥ 0.70인 최소 d) | **확정 o = −4, d = 12 (s ∈ [−16, 8])** — `C13.yaml`·`C05.yaml` 반영 |
+| AS1′ region concentration | P0-6 (test, 700 pairs), **P0-6v (val, 140 IDs)** | Main region/cheek residual ratio — test: DF nose 2.2, mouth 2.2; F2F mouth 4.0; FaceSwap nose 3.1, eyes 3.0; NT mouth 5.2; val: DF 2.2, F2F 4.0 (for FaceSwap and NT see the table `p06_tables_c23val.md`) | Rejected if the lower CI bound of the maximum ratio is < 1.5 in two or more of the four manipulations | **Holds** (reproduced on val) |
+| AS5′ survival under compression | P0-5′ (c40, 98 IDs) | c40: DF 2.1, F2F 4.3, FaceSwap 3.2, NT 5.9. However, the high-frequency excess in the FaceSwap mouth (c23 SRM ×1.86) vanishes at c40 (×1.06) | If the ratio converges to 1, H3a′ is downgraded | **Holds** (spatial residual); the frequency cue is fragile under compression |
+| AS2′ regional high frequency (single image) | P0-7b | κ_k-AUC (SRM/DCT): DF mouth 0.23/0.21 (loss direction), FaceSwap mouth 0.67/0.75 (excess), F2F band 0.59/0.67, NT mouth 0.38/0.37; **CDF-v2 maximum \|AUC−0.5\| = 0.065** (band DCT 0.56) | Weakened if fewer than 2 of the 4 FF++ manipulations; not a cross-dataset cue if all CDF values are < 0.05 | **Holds** (FF++ 4/4); CDF-v2 (Celeb-DF v2) is borderline (C24 is low priority in Tier 2) |
+| AS6′ information content | P0-7d | Dice between per-image regions and template regions (FF++ test): eyes 0.909, nose 0.947, mouth 0.921, band 0.825, skin 0.722; CDF-v2: 0.873/0.919/0.898/0.720/0.604 | Organ Dice ≥ 0.90 → B-T′ (C22) promoted to Tier 1 | **Rule triggered**: template prior promoted to Tier 1 |
+| AS4′ no leakage | P0-7a (prior-only CNN, 3 epochs) | Ladder table below | Upper CI bound < 0.60 (both sets), < 0.65 per manipulation | **All per-frame shapes fail** → switch to the template prior (zero leakage) |
+| AS3′ region alignment | P0-7c (train masks, 2,874 videos × 32 frames), P0-3 (test, 558 videos) | Fraction of each organ region covered by the manipulation support (mask ≠ 0) (per-video median): DF eyes 0.85, nose 1.00, mouth 1.00, skin 0.74; F2F and NT eyes 0.99, nose 1.00, mouth 1.00, skin 1.00; FaceSwap eyes 0.98, nose 1.00, mouth 0.89, skin 1.00; band 0.30–0.53 (straddles the mask boundary). Same on the val split | Weakened if the median coverage of the main region is < 0.5 | **Holds** |
+| Band relocation (o, d) | P0-7c (train) | Median mask-boundary s per manipulation: DF −10, F2F −2, FaceSwap −6, NT −2 → o = −4; mean recall over the 4 manipulations by d: 8: 0.60, 12: 0.75, 16: 0.85, 24: 0.92 → d = 12 (0.80 excluding DF). The val split also gives (−4, 12) | Rule of 06 §2.2 (smallest d with mean recall ≥ 0.70) | **Fixed: o = −4, d = 12 (s ∈ [−16, 8])** — applied in `C13.yaml` and `C05.yaml` |
 
-**AS4′ 사다리** (prior 단독 CNN frame AUC [영상 군집 bootstrap 95% CI], FF++ test 4조작 / CDF-v2; 조작별 점추정 DF·F2F):
+**AS4′ ladder** (prior-only CNN frame AUC [video-clustered bootstrap 95% CI], FF++ test, 4 manipulations / CDF-v2; per-manipulation point estimates for DF and F2F):
 
-| prior 형상 | 채널 | FF++ 4종 | DF | F2F | CDF-v2 | 판정 |
+| Prior shape | Channels | FF++ (4 types) | DF | F2F | CDF-v2 | Verdict |
 |---|---|---|---|---|---|---|
-| 01의 밴드 1채널 [P_8, SDF] (P0-4, 참고) | 2 | 0.546 [0.508, 0.581] | 0.602 | 0.592 | 0.536 | 통과 |
-| `landmark` BO | 5 | 0.597 [0.558, 0.635] | 0.644 | 0.644 | 0.613 [0.581, 0.645] | 미통과 |
-| `landmark` O (기관+피부) | 4 | 0.597 [0.557, 0.636] | 0.642 | 0.651 | 0.603 [0.569, 0.634] | 미통과 |
-| `landmark` F (얼굴 1채널) | 1 | 0.576 [0.536, 0.617] | 0.640 | 0.605 | 0.542 [0.508, 0.578] | 미통과(FF++ 상한) |
-| `free` BO (유사변환 + 기관 중심) | 5 | 0.589 [0.552, 0.624] | 0.658 | 0.602 | 0.557 [0.525, 0.589] | 미통과(FF++ 상한, DF) |
-| `free` F (유사변환만) | 1 | 0.571 [0.533, 0.607] | 0.634 | 0.591 | 0.526 [0.492, 0.563] | 미통과(FF++ 상한) |
-| `centres` BO (기관 중심만, 형상·유사변환 제거) | 5 | 0.584 [0.548, 0.619] | 0.647 | 0.597 | 0.553 [0.521, 0.584] | 미통과(FF++ 상한, DF 0.65 경계) |
-| `free` BO, 확정 밴드 (−4, 12) | 5 | 0.588 [0.551, 0.625] | 0.657 | 0.601 | 0.559 [0.525, 0.592] | 미통과(밴드 폭과 무관) |
-| `template` B-T′ (모든 프레임 동일) | 5 | 0.5 (구성상 정보 없음) | – | – | 0.5 | 통과 |
+| One-channel band of 01 [P_8, SDF] (P0-4, reference) | 2 | 0.546 [0.508, 0.581] | 0.602 | 0.592 | 0.536 | Pass |
+| `landmark` BO | 5 | 0.597 [0.558, 0.635] | 0.644 | 0.644 | 0.613 [0.581, 0.645] | Fail |
+| `landmark` O (organs + skin) | 4 | 0.597 [0.557, 0.636] | 0.642 | 0.651 | 0.603 [0.569, 0.634] | Fail |
+| `landmark` F (one face channel) | 1 | 0.576 [0.536, 0.617] | 0.640 | 0.605 | 0.542 [0.508, 0.578] | Fail (FF++ upper bound) |
+| `free` BO (similarity transform + organ centers) | 5 | 0.589 [0.552, 0.624] | 0.658 | 0.602 | 0.557 [0.525, 0.589] | Fail (FF++ upper bound, DF) |
+| `free` F (similarity transform only) | 1 | 0.571 [0.533, 0.607] | 0.634 | 0.591 | 0.526 [0.492, 0.563] | Fail (FF++ upper bound) |
+| `centres` BO (organ centers only; shape and similarity transform removed) | 5 | 0.584 [0.548, 0.619] | 0.647 | 0.597 | 0.553 [0.521, 0.584] | Fail (FF++ upper bound, DF at the 0.65 boundary) |
+| `free` BO, fixed band (−4, 12) | 5 | 0.588 [0.551, 0.625] | 0.657 | 0.601 | 0.559 [0.525, 0.592] | Fail (independent of band width) |
+| `template` B-T′ (identical for all frames) | 5 | 0.5 (no information by construction) | – | – | 0.5 | Pass |
 
-해석: 누설은 기관의 "모양"보다 **랜드마크 검출기가 조작 얼굴에 반응하는 방식**(DF에서 유사변환 4자유도만으로 0.63, 기관 중심 좌표만 남겨도 0.65)에서 온다. 사다리의 모든 프레임별 변형이 0.57–0.60으로 거의 같은 값을 내는 것은 누설이 특정 형상 요소가 아니라 "프레임별로 조금씩 다른 랜드마크 위치"에 공통으로 실려 있음을 뜻한다. 정렬 크롭은 이미 5점 유사변환으로 맞춰져 있으므로, 프레임별 81점이 템플릿에 더하는 정보는 작고(Dice 0.91–0.95) 그 작은 차이가 라벨과 상관된다. 따라서 프레임별 prior를 쓰는 조건은 "랜드마크 반응"을 지름길로 배울 위험이 있고, 템플릿 prior는 그 위험이 0이다. 누설 크기(AUC 0.59)는 탐지기 성능(0.98)에 비해 작아 결과를 뒤집을 정도는 아니지만, 사전 등록 규칙을 지킨다.
+Interpretation: the leakage comes not so much from the "shape" of the organs as from **the way the landmark detector responds to manipulated faces** (on DF, the four degrees of freedom of the similarity transform alone give 0.63, and keeping only the organ-center coordinates gives 0.65). That all per-frame variants of the ladder yield nearly the same value (0.57–0.60) indicates that the leakage is carried not by a specific shape component but, in common, by "landmark positions that differ slightly from frame to frame". The aligned crop is already registered by a five-point similarity transform, so the information that the per-frame 81 points add to the template is small (Dice 0.91–0.95), and this small difference correlates with the label. Conditions that use a per-frame prior therefore risk learning the "landmark response" as a shortcut, whereas the template prior carries no such risk. The size of the leakage (AUC 0.59) is small compared with detector performance (0.98) and would not overturn the results, but we follow the pre-registered rule.
 
-### 1.1 마스크 4종 처리에서 드러난 사실과 측정 규약 이탈 (P0-3 · P0-7c)
+### 1.1 Facts Revealed by Processing the Four Mask Types, and a Deviation from the Measurement Protocol (P0-3 · P0-7c)
 
-**FF++ "마스크" 영상의 실체** (원본 프레임 직접 확인, `results/p0/fig/p03_sheet_t1.png`):
+**What the FF++ "mask" videos actually contain** (verified directly on the original frames, `results/p0/fig/p03_sheet_t1.png`):
 
-| 조작 | 마스크 영상에 들어 있는 것 | 화소값 | 조작 영역으로 쓸 이진화 |
+| Manipulation | Content of the mask video | Pixel values | Binarization to use as the manipulated region |
 |---|---|---|---|
-| DF | 자동부호기 출력 사각형(얼굴 기울기대로 회전) | 0 / 255 이진 | 임계값 무관 |
-| F2F, NT | Face2Face 3D 얼굴 모델의 렌더(음영 영상). NT 마스크는 F2F 마스크와 동일 파일 | 32–254 연속(음영) | 0이 아닌 화소 = 렌더 지지 |
-| FaceSwap | 덧씌운 원본 얼굴의 회색조 텍스처 | 최대값 중앙 184, 0이 아닌 화소의 85%가 128 미만 | 0이 아닌 화소 |
+| DF | Autoencoder output rectangle (rotated with the face tilt) | Binary 0 / 255 | Threshold irrelevant |
+| F2F, NT | Render (shaded image) of the Face2Face 3D face model. The NT mask is the same file as the F2F mask | Continuous 32–254 (shading) | Nonzero pixels = render support |
+| FaceSwap | Grayscale texture of the pasted source face | Median of the maximum 184; 85% of nonzero pixels below 128 | Nonzero pixels |
 
-사전 등록(02 P0-3)은 ">127 이진화"를 가정했다. 이 규약은 DF에만 맞고, FaceSwap에서는 조작 지지의 85%를 버려(마스크 면적 0.07 대 0.27) 경계가 기관 둘레 조각으로 흩어지며, F2F·NT에서는 어두운 음영 부분이 잘려 경계가 −14로 안쪽에 잡힌다. 그 상태로 06 §2.2 규칙을 적용하면 o = −16, d = 24 (s ∈ [−40, 8])가 나오고, 이 밴드는 템플릿 분할에서 피부 채널을 496 px(< 512)로 줄여 **무효 채널**을 만든다. 따라서 **이진화를 "마스크 ≠ 0"으로 바꾸고**(DeepfakeBench의 마스크 처리와 같음) 모든 마스크 측정을 다시 했다. 이것은 사전 등록 측정 규약의 사후 변경이며 Tier 1 학습 전에 여기 선언한다. 폐기한 >127 산출물은 `_t127` 접미사로 보존했다.
+The pre-registration (02 P0-3) assumed ">127 binarization". This convention fits only DF. On FaceSwap it discards 85% of the manipulation support (mask area 0.07 vs. 0.27), so the boundary scatters into fragments around the organs; on F2F and NT the dark shaded parts are cut off, so the boundary is placed inward at −14. Applying the rule of 06 §2.2 in that state yields o = −16, d = 24 (s ∈ [−40, 8]), and this band shrinks the skin channel of the template partition to 496 px (< 512), creating an **invalid channel**. We therefore **changed the binarization to "mask ≠ 0"** (the same as the mask processing in DeepfakeBench) and repeated all mask measurements. This is a post hoc change to the pre-registered measurement protocol, and we declare it here before Tier 1 training. The discarded >127 outputs are kept with the suffix `_t127`.
 
-**정정된 측정 결과** (test 마스크, P0-3, `p03_tables_c23_t1.md`):
+**Corrected measurements** (test masks, P0-3, `p03_tables_c23_t1.md`):
 
-| 조작 | 마스크 경계 s 중앙값 (p10 / p90) | 마스크–껍질 IoU | 밴드 재현율 \|s\| ≤ 8 / ≤ 16 | 02 P0-3 규칙(d ≤ 16에서 ≥ 0.7) |
+| Manipulation | Median mask boundary s (p10 / p90) | Mask–hull IoU | Band recall \|s\| ≤ 8 / ≤ 16 | Rule of 02 P0-3 (≥ 0.7 at d ≤ 16) |
 |---|---|---|---|---|
-| DF | −10 (−34 / 7) | 0.64 | 0.39 / 0.66 | 미달(사각형 변이 이마·볼을 가로지름) |
-| F2F, NT | −2 (−16 / 8) | 0.83 | 0.65 / 0.89 | 충족 |
-| FaceSwap | −6 (−31 / 3) | 0.85 | 0.63 / 0.84 | 충족 |
+| DF | −10 (−34 / 7) | 0.64 | 0.39 / 0.66 | Not met (the rectangle edges cross the forehead and cheeks) |
+| F2F, NT | −2 (−16 / 8) | 0.83 | 0.65 / 0.89 | Met |
+| FaceSwap | −6 (−31 / 3) | 0.85 | 0.63 / 0.84 | Met |
 
-s = 랜드마크 껍질까지의 부호 거리(px, 음수 = 안쪽), IoU = 마스크와 랜드마크 껍질의 겹침 비. 재현율 = 마스크 경계 화소 중 밴드 안에 드는 비율.
+s = signed distance to the landmark hull (px, negative = inside); IoU = overlap ratio between the mask and the landmark hull. Recall = fraction of mask-boundary pixels that fall inside the band.
 
-**잔차는 블렌딩 경계가 아니라 마스크 내부에 몰린다** (P0-3 표 D, 마스크 부호 거리 s_m 기준; ρ_in = 경계(\|s_m\| ≤ 8) 잔차 ÷ 내부(s_m < −8) 잔차, ρ_out = 경계 ÷ 바깥(8 < s_m ≤ 24)):
+**Residuals concentrate inside the mask, not at the blending boundary** (P0-3 Table D, based on the mask signed distance s_m; ρ_in = boundary (\|s_m\| ≤ 8) residual ÷ interior (s_m < −8) residual, ρ_out = boundary ÷ exterior (8 < s_m ≤ 24)):
 
-| 조작 | ρ_in [95% CI] | ρ_out [95% CI] | 뜻 |
+| Manipulation | ρ_in [95% CI] | ρ_out [95% CI] | Meaning |
 |---|---|---|---|
-| DF | 0.14 [0.13, 0.14] | 6.5 [5.7, 7.4] | 사각형 안이 통째로 바뀜, 변은 조용함 |
-| F2F | 0.46 [0.45, 0.48] | 6.3 [5.7, 7.0] | 내부(입·코)가 경계의 2배 |
-| FaceSwap | 0.25 [0.23, 0.28] | 6.1 [5.3, 6.9] | 내부가 경계의 4배 |
-| NT | 0.71 [0.68, 0.75] | 2.4 [2.2, 2.5] | 내부(입)가 경계보다 조금 큼 |
+| DF | 0.14 [0.13, 0.14] | 6.5 [5.7, 7.4] | The whole inside of the rectangle is replaced; the edges are quiet |
+| F2F | 0.46 [0.45, 0.48] | 6.3 [5.7, 7.0] | The interior (mouth, nose) is twice the boundary |
+| FaceSwap | 0.25 [0.23, 0.28] | 6.1 [5.3, 6.9] | The interior is four times the boundary |
+| NT | 0.71 [0.68, 0.75] | 2.4 [2.2, 2.5] | The interior (mouth) is slightly larger than the boundary |
 
-네 조작 모두 ρ_in < 1(Wilcoxon p < 10⁻¹⁶). 즉 "경계 이음매가 가장 강한 흔적"이라는 원래 H1(01)은 실제 마스크로 재어도 성립하지 않고, 가장 강한 흔적은 **조작 영역 내부(기관)**에 있다. 이것은 P0-1의 AS1 기각을 정답 마스크로 다시 확인한 것이며, 06이 밴드에 기관 영역을 더한 이유를 뒷받침한다. 밴드는 "이음매를 덮는 채널"로 남는다(F2F·NT·FaceSwap 이음매의 84–89%가 \|s\| ≤ 16 안).
+For all four manipulations, ρ_in < 1 (Wilcoxon p < 10⁻¹⁶). That is, the original H1 (01), "the boundary seam is the strongest trace", does not hold even when measured with the real masks; the strongest trace lies **inside the manipulated region (the organs)**. This reconfirms the rejection of AS1 in P0-1 with ground-truth masks and supports the reason why 06 added organ regions to the band. The band remains as "the channel that covers the seam" (84–89% of the F2F, NT, and FaceSwap seams lie within \|s\| ≤ 16).
 
-**C19(마스크 감독)에 대한 함의**: 올바른 지지로 재면 네 조작 모두 모든 기관 영역이 ≥ 0.85 덮이므로 영역 라벨 y_k는 가짜 프레임에서 거의 전부 1이 되어 **영상 라벨과 사실상 같아진다**(예외: DF 눈 0.85·피부 0.74, 밴드 0.30–0.53). 남는 정보는 16² 위치 라벨(DF 사각형 대 얼굴형 지지)뿐이다. C19는 "마스크 위치 감독" 조건으로 축소 해석하고 조건부(+3) 최후순위로 둔다. 라벨은 마스크 ≠ 0 기준으로 재생성했다(`data/mask_region_labels_{train,val}.csv`, 영상별 `mask_labels.npz`, `thr=0` 기록).
+**Implications for C19 (mask-label supervision)**: measured with the correct support, every organ region is covered ≥ 0.85 for all four manipulations, so the region label y_k becomes almost always 1 on fake frames and is **effectively the same as the video label** (exceptions: DF eyes 0.85 and skin 0.74; band 0.30–0.53). The only remaining information is the 16² location label (DF rectangle vs. face-shaped support). We reinterpret C19 narrowly as a "mask-location supervision" condition and keep it as conditional (+3) with the lowest priority. The labels were regenerated with the mask ≠ 0 criterion (`data/mask_region_labels_{train,val}.csv`, per-video `mask_labels.npz`, recorded as `thr=0`).
 
-**확정 밴드의 분할 점검**(템플릿, 256²): 밴드 10,909 · 피부 4,777 · 눈 4,489 · 코 2,184 · 입 2,008 px, 5채널 모두 유효(≥ 512). AS4′: 템플릿 prior는 구성상 0.5; C13-L(프레임별 `free`) prior의 누설을 확정 밴드(−4, 12)로 재측정: FF++ 0.588 [0.551, 0.625], DF 0.657, CDF-v2 0.559 [0.525, 0.592] — 밴드 −8/16일 때(0.589)와 같음(`p07a_tables_free_b4_12.md`). 누설은 밴드 폭과 무관하게 프레임별 랜드마크에 실려 있다는 해석이 유지된다.
+**Partition check for the fixed band** (template, 256²): band 10,909 · skin 4,777 · eyes 4,489 · nose 2,184 · mouth 2,008 px; all five channels are valid (≥ 512). AS4′: the template prior is 0.5 by construction. The leakage of the C13-L (per-frame `free`) prior was re-measured with the fixed band (−4, 12): FF++ 0.588 [0.551, 0.625], DF 0.657, CDF-v2 0.559 [0.525, 0.592] — the same as with the band −8/16 (0.589) (`p07a_tables_free_b4_12.md`). The interpretation that the leakage is carried by the per-frame landmarks regardless of band width is maintained.
 
-## 2. 02 프로토콜에서 바뀌는 항목
+## 2. Items Changed from Protocol 02
 
-| 02 항목 | 변경 | 근거 |
+| Item in 02 | Change | Basis |
 |---|---|---|
-| Step 3.1 prior 정의(B1 밴드 1채널) | 06 §2.1의 5채널 영역 분할(밴드·눈·코·입·피부), 64² 출력, 분할 흐림 σ = 4. **기본 형상 = 템플릿(B-T′)**; 프레임별 형상은 ablation | 06, P0-7a·7d |
-| 밴드 위치 | **o = −4, d = 12 (s ∈ [−16, 8])** — train 마스크 규칙(06 §2.2), 마스크 ≠ 0 지지 기준(§1.1). `C13.yaml`·`C05.yaml` 반영, 나머지 조건은 C13 상속 | P0-7c |
-| Step 3.2 모델 | C13: 채널별 게이트 (1−c)⊙P̃_k, 영역별 HF 투영 φ_k(1×1, 56→56K, φ 초기값 복사), HF 보조 헤드 a^F, 손실 CE + CE_dense + MIL_RGB + MIL_HF(λ 전부 1, τ = 1). 구현 `src/models/detector.py` | 06 §3 |
-| Step 3.3 조건표(S1) | §3의 S1′ 표로 대체 | 06 §5, §1 |
-| Step 3.4 예산 | 1회 1.05–1.46 GPU-h(R0 실측, 경합), C13 스모크 예약 5.37 GiB·344 img/s·로더 763 img/s. Tier 1 51회 ≈ 64 h(+C19 3회) | 05, 스모크 |
-| 측정 도구 표 P0 | P0-6, P0-6v, P0-5′, P0-7a–d 추가(§1), P0-3은 "밴드 참고"로 격하. **P0-3·P0-7c의 마스크 이진화 >127 → ≠ 0**(§1.1, 사후 변경 선언) | 06 §6, §1.1 |
-| 관문 G1 | G1′ = AS1′ 성립 ∧ AS4′(사용 prior 기준) 통과 ∧ P0-7c 밴드 확정. 현재: AS1′ ✓, AS4′ ✓(템플릿 prior), AS3′ ✓, 밴드 ✓(−4/12) → **G1′ 통과**(§5의 사용자 결정 전제) | 06 §4.1 |
-| D1 규칙 | C12 → C13, "AS1 통과" → "AS1′·AS4′ 통과"(06 §9-11) | 06 |
-| 평가 지표 | A_val 유지 + 19시점 평균 AUC 보조(05 권고), 영역 차단 ΔAUC·영역 CAM 집중비(06 §6.2) 추가. 영역 차단은 `--knockout k` 평가 옵션(구현 예정) | 05, 06 |
-| 랜드마크 대체 사다리 | 템플릿 prior에서는 불필요(검출 실패는 정렬 단계에만 영향). C13-L·C5·C20만 LM1 → LM1-T → 템플릿 | §1 |
+| Step 3.1 prior definition (B1 one-channel band) | Five-channel region partition of 06 §2.1 (band, eyes, nose, mouth, skin), 64² output, partition blur σ = 4. **Default shape = template (B-T′)**; per-frame shape as an ablation | 06, P0-7a, 7d |
+| Band position | **o = −4, d = 12 (s ∈ [−16, 8])** — train-mask rule (06 §2.2), based on the mask ≠ 0 support (§1.1). Applied in `C13.yaml` and `C05.yaml`; the other conditions inherit from C13 | P0-7c |
+| Step 3.2 model | C13: channel-wise gate (1−c)⊙P̃_k, region-wise HF (high-frequency) projection φ_k (1×1, 56→56K, initialized by copying φ), HF auxiliary head a^F, loss CE + CE_dense + MIL_RGB + MIL_HF (all λ = 1, τ = 1). Implementation `src/models/detector.py` | 06 §3 |
+| Step 3.3 condition table (S1) | Replaced by the S1′ table in §3 | 06 §5, §1 |
+| Step 3.4 budget | 1.05–1.46 GPU-h per run (measured in R0, under contention); C13 smoke test: 5.37 GiB reserved, 344 img/s, loader 763 img/s. Tier 1, 51 runs ≈ 64 h (+3 runs for C19) | 05, smoke test |
+| Measurement-instrument table P0 | Added P0-6, P0-6v, P0-5′, P0-7a–d (§1); P0-3 downgraded to "band reference". **Mask binarization in P0-3 and P0-7c changed from >127 to ≠ 0** (§1.1, declared as a post hoc change) | 06 §6, §1.1 |
+| Gate G1 | G1′ = AS1′ holds ∧ AS4′ passes (for the prior used) ∧ P0-7c band fixed. Current status: AS1′ ✓, AS4′ ✓ (template prior), AS3′ ✓, band ✓ (−4/12) → **G1′ passed** (subject to the user decision in §5) | 06 §4.1 |
+| Rule D1 | C12 → C13, "AS1 passed" → "AS1′ and AS4′ passed" (06 §9-11) | 06 |
+| Evaluation metrics | Keep A_val, plus the mean AUC over 19 checkpoints as an auxiliary metric (recommended in 05); add region-knockout ΔAUC and region CAM concentration ratio (06 §6.2). Region knockout via the evaluation option `--knockout k` (to be implemented) | 05, 06 |
+| Landmark fallback ladder | Not needed with the template prior (detection failures affect only the alignment stage). Only C13-L, C5, and C20 use LM1 → LM1-T → template | §1 |
 
-## 3. Tier 1 조건표 (S1′, 학습 T1, EfficientNet-B4, 3시드)
+## 3. Tier 1 Condition Table (S1′, Training T1, EfficientNet-B4, 3 Seeds)
 
-| ID | 평이한 설명 | prior | 형상 | 게이트 | HF 사상 | 영역 손실 | 비교 |
+| ID | Plain description | Prior | Shape | Gate | HF mapping | Region loss | Comparison |
 |---|---|---|---|---|---|---|---|
-| C1 | 기준 | – | – | – | – | – | R0 재사용 |
-| C2 | HF 분기, 게이트 없음 | – | – | 1 | φ | – | HF만의 효과 |
-| **C13** | **제안: 템플릿 영역 RP-Gate** | P^BO | template | (1−c)⊙P̃_k | φ_k | MIL/MIL | P1 (대 C1) |
-| C13-L | C13 + 프레임별 랜드마크 보정 | P^BO | free | (1−c)⊙P̃_k | φ_k | MIL/MIL | 프레임별 정보의 가치(= 06의 C22 역할 반전) |
-| C14 | 밴드만(템플릿) | P^B | template | (1−c)⊙P | φ | 밴드 풀링 | P2 (기관의 추가 기여) |
-| C16 | 얼굴 1채널(템플릿) | P^F | template | (1−c)⊙P | φ | 얼굴 풀링 | P3 (분해 필요성) |
-| C23 | 균일 prior(공간 정보 없음) = (1−c)만 | B-U′ | – | (1−c)/K | φ_k | 전역 | P4′ (배치가 필요한가; 06의 C20 대체) |
-| C17 | C13에서 영역 손실 제거 | P^BO | template | (1−c)⊙P̃_k | φ_k | – | 영역 손실 기여 |
-| C9′ | 신뢰도 무시(P̃_k만) | P^BO | template | P̃_k | φ_k | MIL/MIL | 신뢰도 c의 역할 |
-| C5 | ADDNet식(얼굴+기관 마스크 곱, RGB만) | 얼굴+기관 | free | – | – | – | 가장 가까운 선행 기법 |
-| C19 | C13 + 마스크 감독 | P^BO | template | (1−c)⊙P̃_k | φ_k | 영역 라벨 | 조건부(+3) |
-| Tier 2로 | C20(B-R′, 프레임별 전용 대조), C15, C18, C21, C11′, C27, C24(CDF 신호 약함), C26(P0-8 조건부) | | | | | | |
+| C1 | RGB baseline | – | – | – | – | – | Reuse R0 |
+| C2 | HF branch, no gate (plain fusion) | – | – | 1 | φ | – | Effect of HF alone |
+| **C13** | **Detector under study: template-region RP-Gate** | P^BO | template | (1−c)⊙P̃_k | φ_k | MIL/MIL | P1 (vs. C1) |
+| C13-L | C13 + per-frame landmark correction (per-frame landmarks) | P^BO | free | (1−c)⊙P̃_k | φ_k | MIL/MIL | Value of per-frame information (= the role of C22 in 06, reversed) |
+| C14 | Band only (template; boundary-only) | P^B | template | (1−c)⊙P | φ | Band pooling | P2 (additional contribution of the organs) |
+| C16 | One face channel (template; whole-face mask) | P^F | template | (1−c)⊙P | φ | Face pooling | P3 (need for decomposition) |
+| C23 | Uniform prior (no spatial information; uniform map) = (1−c) only | B-U′ | – | (1−c)/K | φ_k | Global | P4′ (is the layout needed?; replaces C20 of 06) |
+| C17 | C13 with the region loss removed (without region MIL) | P^BO | template | (1−c)⊙P̃_k | φ_k | – | Contribution of the region loss |
+| C9′ | Confidence ignored (P̃_k only) | P^BO | template | P̃_k | φ_k | MIL/MIL | Role of the confidence c |
+| C5 | ADDNet-style organ attention (face + organ mask multiplication, RGB only) | Face + organs | free | – | – | – | Closest prior method |
+| C19 | C13 + mask-label supervision | P^BO | template | (1−c)⊙P̃_k | φ_k | Region labels | Conditional (+3) |
+| Moved to Tier 2 | C20 (B-R′, per-frame-specific control), C15, C18, C21, C11′, C27, C24 (weak CDF signal), C26 (conditional on P0-8) | | | | | | |
 
-- 1차 비교(사전 등록, Holm): P1 C13−C1, P2 C13−C14, P3 C13−C16, P4′ C13−C23. 2차: C13−C13-L, C13−C2, C13−C17, C13−C9′, C13−C5, C19−C13
-- 실행 수: S1′ 9조건(C2, C13, C13-L, C14, C16, C23, C17, C9′, C5) × 3 = 27 + LOMO {C1, C13} × 4 × 3 = 24 → **51회 ≈ 64 h**(1.25 h/회). C19 +3회 → 54회 ≈ 68 h. 06의 48회에서 +3은 C13-L(템플릿 전환으로 필요해진 ablation)
-- 실행 순서: `scripts/run_tier1.sh seed0`(9회, 약 12 h, 고장 발견용) → `seeds12` → `lomo` → `c19`. 중간 결과로 조건을 바꾸지 않는다. 예산표는 `scripts/update_budget.py` → `results/budget.md`
+- Primary comparisons (pre-registered primary comparisons, Holm adjustment): P1 C13−C1, P2 C13−C14, P3 C13−C16, P4′ C13−C23. Secondary: C13−C13-L, C13−C2, C13−C17, C13−C9′, C13−C5, C19−C13
+- Number of runs: 9 S1′ conditions (C2, C13, C13-L, C14, C16, C23, C17, C9′, C5) × 3 = 27 + LOMO {C1, C13} × 4 × 3 = 24 → **51 runs ≈ 64 h** (1.25 h/run). C19 +3 runs → 54 runs ≈ 68 h. The +3 relative to the 48 runs of 06 is C13-L (the ablation made necessary by the switch to the template)
+- Execution order: `scripts/run_tier1.sh seed0` (9 runs, about 12 h, for fault detection) → `seeds12` → `lomo` → `c19`. Conditions are not changed based on interim results. The budget table is produced by `scripts/update_budget.py` → `results/budget.md`
 
-## 4. 코드·산출물 상태
+## 4. Code and Output Status
 
-| 항목 | 상태 |
+| Item | Status |
 |---|---|
-| 영역 prior(`src/data/priors.py`: `region_prior`, kinds BO/B/O/F/U, shape landmark/free/centres, 템플릿은 `boundary: B-T`) | 완료, 커밋 |
-| 데이터셋 region 경로(`prior_valid`, LM1-T 처리, B-R′·B-U′) | 완료 |
-| 모델(`src/models/detector.py`: K채널 게이트, φ_k, HF 헤드, MIL/영역 라벨 손실, ADDNet 마스크 곱) | 완료, 전 조건 CPU 순·역전파 확인, K=1 MIL = A4′ 일치 확인 |
-| 조건 YAML(C13, C13L, C14, C16, C17, C09p, C20, C19, C05, C15, C18, C21, C11p, C22, C23, C27) | 완료 |
-| C13 스모크(M2·M4, 밴드 −8/16) | 예약 5.37 GiB, 344 img/s, 로더 763 img/s, 대기 0.4% |
-| C13 스모크(확정 밴드 −4/12, probe 300) | 예약 5.37 GiB(할당 최대 5.31), 372 img/s(경합), 로더 대기 0.4%, OOM 0, 손실 4.22 → 1.12 (`runs/smoke_M2_C13_b4_12`) |
-| C19 마스크 라벨(`data/mask_region_labels_{train,val}.csv`, 영상별 `mask_labels.npz`, 마스크 ≠ 0 기준) → 데이터셋 로딩 | 완료(커밋 15706fb; 라벨 10-18 15:37 재생성). §1.1의 정보량 주의 |
-| 평가 `--knockout`, 영역 CAM, 영역 가림 | 미구현(Tier 1 학습 중 작성) |
-| Tier 1 대기열 `scripts/run_tier1.sh`, 예산 `scripts/update_budget.py` | 완료 |
+| Region prior (`src/data/priors.py`: `region_prior`, kinds BO/B/O/F/U, shapes landmark/free/centres; template via `boundary: B-T`) | Done, committed |
+| Dataset region path (`prior_valid`, LM1-T handling, B-R′, B-U′) | Done |
+| Model (`src/models/detector.py`: K-channel gate, φ_k, HF head, MIL/region-label losses, ADDNet mask multiplication) | Done; forward and backward passes verified on CPU for all conditions; K=1 MIL verified to match A4′ |
+| Condition YAMLs (C13, C13L, C14, C16, C17, C09p, C20, C19, C05, C15, C18, C21, C11p, C22, C23, C27) | Done |
+| C13 smoke test (M2, M4, band −8/16) | 5.37 GiB reserved, 344 img/s, loader 763 img/s, 0.4% wait |
+| C13 smoke test (fixed band −4/12, probe 300) | 5.37 GiB reserved (max allocated 5.31), 372 img/s (under contention), loader wait 0.4%, 0 OOM, loss 4.22 → 1.12 (`runs/smoke_M2_C13_b4_12`) |
+| C19 mask labels (`data/mask_region_labels_{train,val}.csv`, per-video `mask_labels.npz`, mask ≠ 0 criterion) → dataset loading | Done (commit 15706fb; labels regenerated 10-18 15:37). Note the information-content caveat in §1.1 |
+| Evaluation `--knockout`, region CAM, region occlusion | Not implemented (to be written during Tier 1 training) |
+| Tier 1 queue `scripts/run_tier1.sh`, budget `scripts/update_budget.py` | Done |
 
-## 5. 사용자 확인 항목 (06 §9에 더해/대신)
+## 5. Items for User Confirmation (in addition to / instead of 06 §9)
 
-1. **prior 형상**: C13 = 템플릿 영역(권고, 누설 0, Dice 근거) / 대안 = `free` 프레임별 prior를 주 모델로 두고 AS4′ 기준을 "점추정 < 0.60, CI 상한 < 0.65"로 완화(현 결과로 통과). 권고를 택하면 06 §9-1·2·4·5·7·10은 그대로 승인하면 된다
-2. **C20(B-R′) → C23(B-U′)로 P4 대체, C22 → C13-L로 역할 전환**, 조건 51회(+C19 3회) 승인
-3. 밴드 **(o, d) = (−4, 12) 확정값**으로 착수(잠정값 불필요). P0-3·P0-7c의 마스크 이진화를 사전 등록 >127에서 ≠ 0으로 바꾼 측정 규약 이탈(§1.1)을 사후 변경으로 기록하는 데 동의
-4. 05의 결정(G0 처리, 체크포인트 선택 A_val 유지)과 함께 Tier 1 착수 지시
-5. **C19 처리**: 영역 라벨이 영상 라벨과 거의 같아지므로(§1.1) "마스크 위치 감독" 조건으로 축소 해석하여 조건부 +3회 최후순위 유지(권고) / Tier 1에서 제외 중 택일
+1. **Prior shape**: C13 = template regions (recommended; zero leakage; justified by Dice) / alternative = use the `free` per-frame prior as the main model and relax the AS4′ criterion to "point estimate < 0.60, upper CI bound < 0.65" (passes with the current results). If the recommendation is chosen, 06 §9-1, 2, 4, 5, 7, and 10 can be approved as they are
+2. **Replace P4 with C20 (B-R′) → C23 (B-U′), switch the role of C22 → C13-L**; approve 51 runs (+3 runs for C19)
+3. Start with the **fixed values (o, d) = (−4, 12)** for the band (no provisional values needed). Agree to record, as a post hoc change, the deviation from the measurement protocol in which the mask binarization of P0-3 and P0-7c was changed from the pre-registered >127 to ≠ 0 (§1.1)
+4. Order the start of Tier 1 together with the decisions of 05 (handling of G0, keeping A_val for checkpoint selection)
+5. **Handling of C19**: since the region labels become nearly identical to the video labels (§1.1), either reinterpret it narrowly as a "mask-location supervision" condition and keep it as conditional +3 runs with the lowest priority (recommended), or exclude it from Tier 1
 
-## 7. 사용자 결정 (2026-10-18 16:06 KST)
+## 7. User Decision (2026-10-18 16:06 KST)
 
-사용자 지시: "권고 사항대로 진행해주세요." → §5의 5항목과 06 §9의 12항목을 권고안대로 확정한다.
+User instruction: "Please proceed as recommended." → The 5 items of §5 and the 12 items of 06 §9 are finalized as recommended.
 
-| 항목 | 결정 |
+| Item | Decision |
 |---|---|
-| 1. prior 형상 | C13 = 정렬 크롭 위 템플릿 영역(B-T′, 누설 0). 프레임별 랜드마크 보정은 ablation C13-L(`free`) |
-| 2. 조건 구성 | C20(B-R′) → C23(B-U′)로 P4′ 대체, C22는 C13과 동일하므로 제외(역할은 C13-L). S1′ 9조건 × 3시드 + LOMO 24 = 51회, C19 +3회 = 54회(약 68 h) |
-| 3. 밴드·측정 규약 | 밴드 (o, d) = (−4, 12), s ∈ [−16, 8] 확정값으로 착수. P0-3·P0-7c 마스크 이진화 >127 → ≠ 0 변경을 사후 변경으로 기록(§1.1) |
-| 4. G0·선택 규칙·착수 | G0는 "상한 초과를 설명·기록"으로 충족(05 §6 수정안 1, 한쪽 기준 판정문). 체크포인트 선택은 A_val 유지, 19시점 평균 AUC를 보조 지표로 병기. Tier 1 착수 |
-| 5. C19 | "마스크 위치 감독" 조건으로 해석, 조건부 +3회 최후순위 유지 |
-| 06 §9 12항목 | 전부 권고대로: 수정안 채택·분기 G 해소, K = 5, 밴드 규칙 승인, φ_k 합, MIL(τ = 1), 그 외 §9-6~12의 권고안 |
+| 1. Prior shape | C13 = template regions on the aligned crop (B-T′, zero leakage). Per-frame landmark correction as the ablation C13-L (`free`) |
+| 2. Condition set | C20 (B-R′) → C23 (B-U′) replaces P4′; C22 is identical to C13 and is therefore dropped (its role is taken by C13-L). 9 S1′ conditions × 3 seeds + 24 LOMO = 51 runs; C19 +3 runs = 54 runs (about 68 h) |
+| 3. Band and measurement protocol | Start with the fixed band (o, d) = (−4, 12), s ∈ [−16, 8]. Record the change of the P0-3 and P0-7c mask binarization from >127 to ≠ 0 as a post hoc change (§1.1) |
+| 4. G0, selection rule, start | G0 is satisfied by "explaining and recording the excess over the upper bound" (05 §6 amendment 1, one-sided verdict statement). Checkpoint selection keeps A_val, with the mean AUC over 19 checkpoints reported as an auxiliary metric. Start Tier 1 |
+| 5. C19 | Interpreted as a "mask-location supervision" condition; kept as conditional +3 runs with the lowest priority |
+| 12 items of 06 §9 | All as recommended: adopt the amendment and resolve branch G, K = 5, approve the band rule, sum over φ_k, MIL (τ = 1), and the recommendations of §9-6 to 12 |
 
-착수: `scripts/run_tier1.sh all`(2026-10-18 16:06 시작) — 순서 시드 0 일괄(9회) → 시드 1·2(18회) → LOMO(24회) → C19(3회). 대기열 로그 `logs/tier1_queue.log`, 실행별 `logs/S1_*.log`·`logs/S5_*.log`, 결과 `runs/{run_id}/`·`results/metrics.csv`, 예산 `results/budget.md`. 사전 등록대로 중간 결과를 보고 조건을 바꾸지 않는다. 첫 실행(S1_C13_FFc23_s0) 종료 시 고장 점검만 한다.
+Start: `scripts/run_tier1.sh all` (started 2026-10-18 16:06) — order: seed 0 batch (9 runs) → seeds 1 and 2 (18 runs) → LOMO (24 runs) → C19 (3 runs). Queue log `logs/tier1_queue.log`, per-run logs `logs/S1_*.log` and `logs/S5_*.log`, results `runs/{run_id}/` and `results/metrics.csv`, budget `results/budget.md`. As pre-registered, conditions are not changed after looking at interim results. When the first run (S1_C13_FFc23_s0) finishes, only a fault check is performed.
 
-## 6. 변경 이력
+## 6. Change Log
 
-| 날짜 | 변경 | 근거 |
+| Date | Change | Basis |
 |---|---|---|
-| 2026-10-18 | 06 반영: prior 5채널 영역, C13 모델, S1′ 조건표, 예산, 파일럿 추가 | 사용자 지시, 06 |
-| 2026-10-18 | AS4′ 미통과 → C13 prior를 템플릿 영역으로, 프레임별은 C13-L; C20 → C23, C22 → C13-L | P0-7a 사다리, P0-7d |
-| 2026-10-18 15:40 | 마스크 4종 처리: 이진화 규약 이탈(>127 → ≠ 0), AS3′ 성립, 밴드 확정 (−4, 12), 잔차는 마스크 내부(AS1 기각 재확인), C19 라벨 재생성·축소 해석, 사다리에 `centres` 행 | P0-3 `p03_*_c23_t1`, P0-7c `p07c_*_t1`, P0-7a `_centres` |
-| 2026-10-18 | 사용자 결정: §5 5항목·06 §9 12항목 권고대로 확정, Tier 1 착수(§7) | 사용자 지시 |
-| 2026-10-18 17:35 | **첫 실행 고장(08)**: (1−c) 게이트 폐쇄 + Adam 결합형 L2로 φ_k·tail 가중치 0 → HF 경로 불활성. 대기열 정지, 파일럿 P0-9/9b 5종 | 08 §2–§5 |
-| 2026-10-18 17:30 | oracle 로깅(19시점 테스트 AUC) 착수 시 누락 → `base.yaml` `oracle_eval: true`(S1_C13IBlate_s0 제외, 실행당 약 +16분) | 05 §6 권고 3, 08 §7 |
-| 2026-10-19 00:40 | 수정된 C13 s0 AS8′ 통과(08 §10): G 0.074, φ_k·tail 성장, HF 전체 차단 ΔAUC CDF −0.003. 대기열 계속. HF 의존도가 약하다는 관찰은 해석 보류(Tier 2 안건) | 08 §10 |
-| 2026-10-19 | HF 스트림 자체 판별력 점검(08 §10.1): MIL_HF 학습 손실 0.34에 머묾, HF 헤드 단독 AUC FF++ 0.596·CDF 0.553, 사후 결합 상한 +0.003 → 약한 HF의 1차 원인은 표현·용량 부족. 표본 선별·재가중은 Tier 2 2단계로 기록. Tier 1 변경 없음 | 08 §10.1 |
-| 2026-10-21 07:48 | 고장 수정 2: C19(마스크 감독) 세 시드가 첫 반복에서 장치 불일치(mask_dense가 CPU에 남음)로 각 12회 실패(01:44–07:40, 체크포인트 없음). 학습 루프에서 region_label·mask_dense·prior_valid를 GPU로 이동(커밋 84d73c9), 20반복 probe 통과 후 빈 실행 폴더 삭제·`run_tier1.sh all` 재개(C19 ×3, 약 4 h). 조건·손실 정의는 변경 없음. 그 밖의 51회는 완료(S1_C16 s1은 10-19 13:12 호스트 OOM 후 ckpt_last에서 1회 재개) | src/train.py |
-| 2026-10-18 22:40 | **사용자 결정(08 §6 A)**: C13 = P 게이트(G_k = P̃_k) + F1 융합(`fusion: hf_only`, tail은 HF 항만) + `weight_decay_aux: 0`; C14·C16·C23·C13L·C17·C19·C02 상속; 구 (1−c) 형은 C13IB ablation 3시드(C09p 자리); C11′ 삭제. 결함 실행은 S1_C13IBlate_FFc23_s0로 보존. 조건 수 9·총 54회·가설·판정·분석 계획 불변. 사후 기제 수정으로 기록 | 08 §5 파일럿, 사용자 지시 |
+| 2026-10-18 | Incorporated 06: five-channel region prior, C13 model, S1′ condition table, budget, additional pilots | User instruction, 06 |
+| 2026-10-18 | AS4′ failed → C13 prior switched to template regions, per-frame version as C13-L; C20 → C23, C22 → C13-L | P0-7a ladder, P0-7d |
+| 2026-10-18 15:40 | Processing of the four mask types: deviation from the binarization protocol (>127 → ≠ 0), AS3′ holds, band fixed at (−4, 12), residuals inside the mask (AS1 rejection reconfirmed), C19 labels regenerated and narrowly reinterpreted, `centres` row added to the ladder | P0-3 `p03_*_c23_t1`, P0-7c `p07c_*_t1`, P0-7a `_centres` |
+| 2026-10-18 | User decision: 5 items of §5 and 12 items of 06 §9 finalized as recommended; Tier 1 started (§7) | User instruction |
+| 2026-10-18 17:35 | **First-run fault (08)**: (1−c) gate closure + Adam coupled L2 drove the φ_k and tail weights to 0 → HF path inactive. Queue stopped; five pilots P0-9/9b | 08 §2–§5 |
+| 2026-10-18 17:30 | Oracle logging (test AUC at 19 checkpoints) had been omitted at the start → `base.yaml` `oracle_eval: true` (except S1_C13IBlate_s0; about +16 min per run) | 05 §6 recommendation 3, 08 §7 |
+| 2026-10-19 00:40 | Corrected C13 s0 passes AS8′ (08 §10): G 0.074, φ_k and tail grow, full HF knockout ΔAUC on CDF −0.003. Queue continues. Interpretation of the observation that the HF dependence is weak is deferred (Tier 2 agenda item) | 08 §10 |
+| 2026-10-19 | Check of the discriminative power of the HF stream itself (08 §10.1): MIL_HF training loss stays at 0.34; HF head alone AUC FF++ 0.596, CDF 0.553; upper bound of post hoc combination +0.003 → the primary cause of the weak HF is insufficient representation and capacity. Sample selection and reweighting recorded as stage 2 of Tier 2. No change to Tier 1 | 08 §10.1 |
+| 2026-10-21 07:48 | Fault fix 2: all three seeds of C19 (mask-label supervision) failed 12 times each at the first iteration because of a device mismatch (mask_dense remained on the CPU) (01:44–07:40, no checkpoints). Moved region_label, mask_dense, and prior_valid to the GPU in the training loop (commit 84d73c9); after a 20-iteration probe passed, deleted the empty run folders and resumed `run_tier1.sh all` (C19 ×3, about 4 h). No change to the condition or loss definitions. The other 51 runs are complete (S1_C16 s1 was resumed once from ckpt_last after a host OOM at 10-19 13:12) | src/train.py |
+| 2026-10-18 22:40 | **User decision (08 §6 A)**: C13 = P gate (G_k = P̃_k) + F1 fusion (`fusion: hf_only`, the tail receives only the HF term) + `weight_decay_aux: 0`; C14, C16, C23, C13L, C17, C19, C02 inherit; the old (1−c) form becomes the C13IB ablation with 3 seeds (in place of C09p); C11′ deleted. The faulty run is preserved as S1_C13IBlate_FFc23_s0. Number of conditions (9), total of 54 runs, hypotheses, verdicts, and analysis plan unchanged. Recorded as a post hoc mechanism fix | 08 §5 pilots, user instruction |
 
-## 8. 사용자 결정 2 (2026-10-18 22:40 KST, 08 고장 보고에 대한 결정)
+## 8. User Decision 2 (2026-10-18 22:40 KST, Decision on the Fault Report 08)
 
-사용자 지시: "권고 A(세 수정 모두) 채택, C13IB ablation 3시드 유지."
+User instruction: "Adopt recommendation A (all three fixes); keep the C13IB ablation with 3 seeds."
 
-| 항목 | 결정 |
+| Item | Decision |
 |---|---|
-| C13 기제 수정 | P 게이트 + F1 융합(hf_only) + wd_aux 0 — 세 수정 모두(08 §5.3 파일럿: 세 가지를 함께 적용해야 HF 경로가 학습·반응) |
-| 게이트 ablation | C13IB((1−c)⊙P̃_k, 나머지는 C13과 같음) 3시드 유지, C09p 자리를 대신(C09p = 새 C13) |
-| 완료 실행 처리 | S1_C13_FFc23_s0 → S1_C13IBlate_FFc23_s0(구 형, 기록·08 증거용; Tier 1 표에서 제외), S1_C14_FFc23_s0(부분) 삭제, C05 3시드·C01 LOMO는 그대로 유효 |
-| 재개 | `scripts/run_tier1.sh all`(완료 실행 건너뜀) — 진행 중이던 S5_C01_LOMO-DF_s0 종료 직후 자동 시작. 순서: 시드 0 일괄(C13 C14 C16 C23 C13L C17 C13IB C02; C05 건너뜀) → 시드 1·2 → LOMO(C13 12회, C01 나머지) → C19 |
-| 새 C13 s0 고장 점검(AS8′) | 종료 시 `[w k]` 로그(게이트 G, φ_k·tail \|w\|), `eval_regions.py --ko-all`(HF 전체 차단 ΔAUC ≠ 0), 영역별 차단·prior 교체. 통과 못 하면 다시 정지·보고 |
+| C13 mechanism fix | P gate + F1 fusion (hf_only) + wd_aux 0 — all three fixes (08 §5.3 pilots: the HF path learns and responds only when the three are applied together) |
+| Gate ablation | Keep C13IB ((1−c)⊙P̃_k, otherwise identical to C13; confidence gate) with 3 seeds, taking the place of C09p (C09p = new C13) |
+| Handling of completed runs | S1_C13_FFc23_s0 → S1_C13IBlate_FFc23_s0 (old form, kept as a record and as evidence for 08; excluded from the Tier 1 tables); S1_C14_FFc23_s0 (partial) deleted; the 3 seeds of C05 and the C01 LOMO runs remain valid |
+| Resumption | `scripts/run_tier1.sh all` (skips completed runs) — starts automatically right after the running S5_C01_LOMO-DF_s0 finishes. Order: seed 0 batch (C13 C14 C16 C23 C13L C17 C13IB C02; C05 skipped) → seeds 1 and 2 → LOMO (12 runs of C13, the rest of C01) → C19 |
+| Fault check of the new C13 s0 (AS8′) | At completion: `[w k]` log (gate G, φ_k and tail \|w\|), `eval_regions.py --ko-all` (full HF knockout ΔAUC ≠ 0), region-wise knockout and prior swap. If it does not pass, stop again and report |
 
